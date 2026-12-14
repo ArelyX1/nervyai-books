@@ -1,0 +1,173 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: books-manager-secret
+  namespace: nervyai
+type: Opaque
+stringData:
+  # CAMBIA esto antes de desplegar
+  APP_SECRET: "zdkPA8qeZQYSWQLtPN2n5mwOF7nrs7rST7hioAr7HMzYV5u6-Tpa7qpudnTjjpdM"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: books-manager
+  namespace: nervyai
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: books-manager-health
+  namespace: nervyai
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: books-manager-health
+  namespace: nervyai
+subjects:
+  - kind: ServiceAccount
+    name: books-manager
+    namespace: nervyai
+roleRef:
+  kind: Role
+  name: books-manager-health
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: books-manager
+  namespace: nervyai
+  labels:
+    app: books-manager
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: books-manager
+  template:
+    metadata:
+      labels:
+        app: books-manager
+    spec:
+      serviceAccountName: books-manager
+      # RWO PVC (local-path) compartido con el backend; mismo nodo.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: books
+              topologyKey: kubernetes.io/hostname
+      securityContext:
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: books-manager
+          image: arelyxl/nervyai-books-manager:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 4321
+              name: http
+          env:
+            - name: PORT
+              value: "4321"
+            - name: HOST
+              value: "0.0.0.0"
+            - name: BOOKS_DIR
+              value: /books
+            - name: BACKEND_URL
+              value: http://books:32012
+            - name: SCRIPTS_DIR
+              value: /app/scripts
+
+            - name: COOKIE_SECURE
+              value: "auto"
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: MAX_FILE_SIZE_BYTES
+              value: "209715200" # 200MB
+            - name: APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: books-manager-secret
+                  key: APP_SECRET
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 4321
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 4321
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          volumeMounts:
+            - name: books
+              mountPath: /books
+      volumes:
+        - name: books
+          persistentVolumeClaim:
+            claimName: kavita-books-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: books-manager-svc
+  namespace: nervyai
+spec:
+  selector:
+    app: books-manager
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 4321
+      nodePort: 30080
+  type: NodePort
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: books-manager-ingress
+  namespace: nervyai
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: mbooks.nervyai.xyz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: books-manager-svc
+                port:
+                  number: 80

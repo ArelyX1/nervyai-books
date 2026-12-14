@@ -1,0 +1,13 @@
+# Contenido local de la librería (se organiza desde el filesystem)
+/books/
+
+# Rust
+/server/target/
+
+# Web
+/web/node_modules/
+/web/dist/
+
+# Variables de entorno
+.env
+/server/.env

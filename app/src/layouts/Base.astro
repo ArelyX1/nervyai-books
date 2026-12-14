@@ -1,0 +1,16 @@
+---
+import '../styles/global.css';
+const { title = 'NervyAI Books Manager' } = Astro.props;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="color-scheme" content="light" />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

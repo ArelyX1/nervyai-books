@@ -1,0 +1,20 @@
+{
+  "name": "nervyai-books-manager",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev --host 0.0.0.0 --port 4321",
+    "build": "astro build",
+    "start": "node ./dist/server/entry.mjs",
+    "preview": "astro preview --host 0.0.0.0 --port 4321"
+  },
+  "dependencies": {
+    "@astrojs/node": "^9.2.2",
+    "@astrojs/react": "^4.2.7",
+    "astro": "^5.7.10",
+    "motion": "^15.0.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  }
+}

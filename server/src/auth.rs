@@ -1,0 +1,662 @@
+use crate::config::Config;
+use crate::error::ApiError;
+use crate::state::{AppState, AuthUser};
+use argon2::password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::Argon2;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use axum::extract::{Path, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, patch, post};
+use axum::{Extension, Json, Router};
+use chrono::{DateTime, Duration, Utc};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+const MAX_ATTEMPTS: i32 = 5;
+const COOLDOWN_MS: i64 = 3 * 60 * 1000;
+const WINDOW_MS: i64 = 3 * 60 * 1000;
+
+// ------------------------------------------------------------------ password
+
+pub async fn hash_password(password: String) -> Result<String, ApiError> {
+    tokio::task::spawn_blocking(move || {
+        let salt = SaltString::generate(&mut OsRng);
+        Argon2::default()
+            .hash_password(password.as_bytes(), &salt)
+            .map(|h| h.to_string())
+            .map_err(|e| ApiError::Internal(anyhow::anyhow!("hash password: {e}")))
+    })
+    .await?
+}
+
+async fn verify_password(hash: String, password: String) -> Result<bool, ApiError> {
+    tokio::task::spawn_blocking(move || {
+        let parsed = PasswordHash::new(&hash)
+            .map_err(|e| ApiError::Internal(anyhow::anyhow!("parse password hash: {e}")))?;
+        Ok::<bool, ApiError>(
+            Argon2::default()
+                .verify_password(password.as_bytes(), &parsed)
+                .is_ok(),
+        )
+    })
+    .await?
+}
+
+// ------------------------------------------------------------------ sessions
+
+pub fn hash_token(token: &str) -> String {
+    hex::encode(Sha256::digest(token.as_bytes()))
+}
+
+fn new_token() -> String {
+    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+}
+
+fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    let raw = headers.get(header::COOKIE)?.to_str().ok()?;
+    for part in raw.split(';') {
+        let part = part.trim();
+        if let Some((k, v)) = part.split_once('=') {
+            if k.trim() == name {
+                return Some(v.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+fn is_secure(cfg: &Config, headers: &HeaderMap) -> bool {
+    if let Some(v) = cfg.cookie_secure {
+        return v;
+    }
+    headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(',').next().unwrap_or("").trim() == "https")
+        .unwrap_or(false)
+}
+
+fn session_cookie(cfg: &Config, headers: &HeaderMap, token: &str) -> String {
+    let max_age = cfg.session_hours * 3600;
+    let mut c = format!(
+        "{}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}",
+        cfg.cookie_name, token, max_age
+    );
+    if is_secure(cfg, headers) {
+        c.push_str("; Secure");
+    }
+    c
+}
+
+fn clear_cookie(cfg: &Config) -> String {
+    format!(
+        "{}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+        cfg.cookie_name
+    )
+}
+
+pub fn client_ip(headers: &HeaderMap) -> String {
+    headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .map(|v| v.trim().to_string())
+        .or_else(|| {
+            headers
+                .get("x-real-ip")
+                .and_then(|v| v.to_str().ok())
+                .map(|v| v.trim().to_string())
+        })
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "local".to_string())
+}
+
+pub async fn current_user(pool: &PgPool, cfg: &Config, headers: &HeaderMap) -> Option<AuthUser> {
+    let token = cookie_value(headers, &cfg.cookie_name)?;
+    let token_hash = hash_token(&token);
+    sqlx::query_as::<_, (Uuid, String, String)>(
+        r#"SELECT u.id, u.username, u.role
+           FROM sessions s
+           JOIN users u ON u.id = s.user_id
+           WHERE s.token_hash = $1
+             AND s.revoked_at IS NULL
+             AND s.expires_at > now()
+             AND u.is_active"#,
+    )
+    .bind(token_hash)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+    .map(|(id, username, role)| AuthUser {
+        id,
+        username,
+        role,
+    })
+}
+
+/// HTTP Basic (usado por lectores OPDS como KyBook).
+pub async fn basic_auth_user(pool: &PgPool, headers: &HeaderMap) -> Option<AuthUser> {
+    let raw = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let encoded = raw
+        .strip_prefix("Basic ")
+        .or_else(|| raw.strip_prefix("basic "))?;
+    let decoded = STANDARD.decode(encoded.trim()).ok()?;
+    let text = String::from_utf8(decoded).ok()?;
+    let (username, password) = text.split_once(':')?;
+    let (id, db_username, role, hash) = sqlx::query_as::<_, (Uuid, String, String, String)>(
+        "SELECT id, username, role, password_hash FROM users WHERE lower(username) = lower($1) AND is_active",
+    )
+    .bind(username)
+    .fetch_optional(pool)
+    .await
+    .ok()??;
+    if !verify_password(hash, password.to_string()).await.ok()? {
+        return None;
+    }
+    Some(AuthUser {
+        id,
+        username: db_username,
+        role,
+    })
+}
+
+pub async fn require_auth(
+    State(state): State<AppState>,
+    mut req: axum::extract::Request,
+    next: Next,
+) -> Response {
+    let authenticated = match current_user(&state.pool, &state.cfg, req.headers()).await {
+        Some(user) => Some(user),
+        None => basic_auth_user(&state.pool, req.headers()).await,
+    };
+    match authenticated {
+        Some(user) => {
+            req.extensions_mut().insert(user);
+            next.run(req).await
+        }
+        None => (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "ok": false, "error": "unauthorized" })),
+        )
+            .into_response(),
+    }
+}
+
+// ------------------------------------------------------------------ login
+
+#[derive(Deserialize)]
+pub struct LoginBody {
+    username: String,
+    password: String,
+}
+
+struct AttemptRow {
+    attempts: i32,
+    first_at: DateTime<Utc>,
+    blocked_until: Option<DateTime<Utc>>,
+}
+
+async fn load_attempt(pool: &PgPool, key: &str) -> Result<Option<AttemptRow>, sqlx::Error> {
+    let row = sqlx::query_as::<_, (i32, DateTime<Utc>, Option<DateTime<Utc>>)>(
+        "SELECT attempts, first_at, blocked_until FROM login_attempts WHERE key = $1",
+    )
+    .bind(key)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|(attempts, first_at, blocked_until)| AttemptRow {
+        attempts,
+        first_at,
+        blocked_until,
+    }))
+}
+
+async fn record_failure(pool: &PgPool, key: &str) -> Result<(i32, i64), sqlx::Error> {
+    let now = Utc::now();
+    let existing = load_attempt(pool, key).await?;
+    let (attempts, first_at) = match existing {
+        Some(row) if now - row.first_at < Duration::milliseconds(WINDOW_MS) => {
+            (row.attempts + 1, row.first_at)
+        }
+        _ => (1, now),
+    };
+    let blocked_until = if attempts >= MAX_ATTEMPTS {
+        Some(now + Duration::milliseconds(COOLDOWN_MS))
+    } else {
+        None
+    };
+    sqlx::query(
+        r#"INSERT INTO login_attempts (key, attempts, first_at, blocked_until)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (key) DO UPDATE
+           SET attempts = $2, first_at = $3, blocked_until = $4"#,
+    )
+    .bind(key)
+    .bind(attempts)
+    .bind(first_at)
+    .bind(blocked_until)
+    .execute(pool)
+    .await?;
+    let retry = blocked_until
+        .map(|b| (b - now).num_milliseconds().max(0))
+        .unwrap_or(0);
+    Ok((attempts, retry))
+}
+
+pub async fn login(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<LoginBody>,
+) -> Result<Response, ApiError> {
+    let username = body.username.trim().to_string();
+    let password = body.password;
+    if username.is_empty() || password.is_empty() {
+        return Err(ApiError::bad("missing_credentials"));
+    }
+
+    let ip = client_ip(&headers);
+    let key = format!("{}::{}", ip, username.to_lowercase());
+    let now = Utc::now();
+
+    if let Some(row) = load_attempt(&state.pool, &key).await? {
+        if let Some(blocked) = row.blocked_until {
+            if blocked > now {
+                let retry = (blocked - now).num_milliseconds();
+                return Err(ApiError::TooMany("cooldown".into(), retry));
+            }
+        }
+        if now - row.first_at >= Duration::milliseconds(WINDOW_MS)
+            && row.blocked_until.map(|b| b <= now).unwrap_or(true)
+        {
+            sqlx::query("DELETE FROM login_attempts WHERE key = $1")
+                .bind(&key)
+                .execute(&state.pool)
+                .await?;
+        }
+    }
+
+    let user = sqlx::query_as::<_, (Uuid, String, String, String, bool)>(
+        "SELECT id, username, role, password_hash, is_active FROM users WHERE lower(username) = lower($1)",
+    )
+    .bind(&username)
+    .fetch_optional(&state.pool)
+    .await?;
+
+    let Some((id, db_username, role, password_hash, is_active)) = user else {
+        let (remaining, retry) = record_failure(&state.pool, &key).await?;
+        if retry > 0 {
+            return Err(ApiError::TooMany("cooldown".into(), retry));
+        }
+        let _ = remaining;
+        return Err(ApiError::Unauthorized);
+    };
+
+    if !is_active || !verify_password(password_hash, password).await? {
+        let (_attempts, retry) = record_failure(&state.pool, &key).await?;
+        if retry > 0 {
+            return Err(ApiError::TooMany("cooldown".into(), retry));
+        }
+        return Err(ApiError::Unauthorized);
+    }
+
+    sqlx::query("DELETE FROM login_attempts WHERE key = $1")
+        .bind(&key)
+        .execute(&state.pool)
+        .await?;
+    sqlx::query("DELETE FROM sessions WHERE expires_at < now()")
+        .execute(&state.pool)
+        .await?;
+
+    let token = new_token();
+    let expires_at = now + Duration::hours(state.cfg.session_hours);
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+
+    sqlx::query(
+        r#"INSERT INTO sessions (token_hash, user_id, ip, user_agent, expires_at)
+           VALUES ($1, $2, $3, $4, $5)"#,
+    )
+    .bind(hash_token(&token))
+    .bind(id)
+    .bind(&ip)
+    .bind(ua)
+    .bind(expires_at)
+    .execute(&state.pool)
+    .await?;
+
+    crate::log::log(
+        &state.pool,
+        Some(id),
+        Some(&db_username),
+        "login",
+        None,
+        json!({ "role": role }),
+        Some(&ip),
+    )
+    .await;
+
+    let cookie = session_cookie(&state.cfg, &headers, &token);
+    let body = json!({
+        "ok": true,
+        "user": { "username": db_username, "role": role }
+    });
+    Ok((
+        StatusCode::OK,
+        [(header::SET_COOKIE, cookie), (header::CONTENT_TYPE, "application/json".into())],
+        body.to_string(),
+    )
+        .into_response())
+}
+
+pub async fn logout(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    if let Some(token) = cookie_value(&headers, &state.cfg.cookie_name) {
+        sqlx::query("UPDATE sessions SET revoked_at = now() WHERE token_hash = $1")
+            .bind(hash_token(&token))
+            .execute(&state.pool)
+            .await?;
+    }
+    crate::log::log(
+        &state.pool,
+        Some(user.id),
+        Some(&user.username),
+        "logout",
+        None,
+        json!({}),
+        Some(&client_ip(&headers)),
+    )
+    .await;
+
+    Ok((
+        StatusCode::OK,
+        [
+            (header::SET_COOKIE, clear_cookie(&state.cfg)),
+            (header::CONTENT_TYPE, "application/json".into()),
+        ],
+        json!({ "ok": true }).to_string(),
+    )
+        .into_response())
+}
+
+pub async fn me(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+) -> Json<Value> {
+    let settings = sqlx::query_scalar::<_, Value>("SELECT value FROM settings WHERE key = 'library'")
+        .fetch_optional(&state.pool)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| json!({}));
+    Json(json!({
+        "ok": true,
+        "user": { "id": user.id, "username": user.username, "role": user.role },
+        "library": settings
+    }))
+}
+
+// ------------------------------------------------------------------ users
+
+#[derive(Deserialize)]
+pub struct CreateUser {
+    username: String,
+    password: String,
+    #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
+    display_name: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateUser {
+    #[serde(default)]
+    is_active: Option<bool>,
+    #[serde(default)]
+    password: Option<String>,
+    #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
+    display_name: Option<String>,
+}
+
+fn ensure_admin(user: &AuthUser) -> Result<(), ApiError> {
+    if user.role == "admin" {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden("admin_required".into()))
+    }
+}
+
+fn valid_username(name: &str) -> bool {
+    (3..=32).contains(&name.len())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
+pub async fn list_users(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthUser>,
+) -> Result<Json<Value>, ApiError> {
+    ensure_admin(&user)?;
+    let rows = sqlx::query_as::<_, (Uuid, String, Option<String>, String, bool, DateTime<Utc>)>(
+        "SELECT id, username, display_name, role, is_active, created_at FROM users ORDER BY created_at ASC",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let users: Vec<Value> = rows
+        .into_iter()
+        .map(|(id, username, display_name, role, is_active, created_at)| {
+            json!({
+                "id": id,
+                "username": username,
+                "displayName": display_name,
+                "role": role,
+                "isActive": is_active,
+                "createdAt": created_at
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "ok": true, "users": users })))
+}
+
+pub async fn create_user(
+    State(state): State<AppState>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
+    Json(body): Json<CreateUser>,
+) -> Result<Json<Value>, ApiError> {
+    ensure_admin(&actor)?;
+    let username = body.username.trim().to_string();
+    if !valid_username(&username) {
+        return Err(ApiError::bad("invalid_username"));
+    }
+    if body.password.len() < 6 {
+        return Err(ApiError::bad("password_too_short"));
+    }
+    let role = match body.role.as_deref() {
+        Some("admin") => "admin",
+        _ => "member",
+    };
+    let hash = hash_password(body.password).await?;
+    let row = sqlx::query_as::<_, (Uuid, String)>(
+        r#"INSERT INTO users (username, password_hash, role, display_name)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (username) DO NOTHING
+           RETURNING id, username"#,
+    )
+    .bind(&username)
+    .bind(hash)
+    .bind(role)
+    .bind(body.display_name.as_deref())
+    .fetch_optional(&state.pool)
+    .await?;
+
+    match row {
+        Some((id, username)) => {
+            crate::log::log(
+                &state.pool,
+                Some(actor.id),
+                Some(&actor.username),
+                "user_create",
+                None,
+                json!({ "user": username, "role": role }),
+                Some(&client_ip(&headers)),
+            )
+            .await;
+            Ok(Json(json!({ "ok": true, "user": { "id": id, "username": username, "role": role } })))
+        }
+        None => Err(ApiError::conflict("username_taken")),
+    }
+}
+
+pub async fn update_user(
+    State(state): State<AppState>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(body): Json<UpdateUser>,
+) -> Result<Json<Value>, ApiError> {
+    ensure_admin(&actor)?;
+    if id == actor.id && body.is_active == Some(false) {
+        return Err(ApiError::bad("cannot_deactivate_self"));
+    }
+    if let Some(role) = body.role.as_deref() {
+        if !matches!(role, "admin" | "member") {
+            return Err(ApiError::bad("invalid_role"));
+        }
+        if role != "admin" {
+            let admins: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM users WHERE role = 'admin' AND is_active")
+                    .fetch_one(&state.pool)
+                    .await?;
+            let target_admin: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND role = 'admin' AND is_active)",
+            )
+            .bind(id)
+            .fetch_one(&state.pool)
+            .await?;
+            if target_admin && admins <= 1 {
+                return Err(ApiError::bad("last_admin"));
+            }
+        }
+    }
+
+    let mut new_hash = None;
+    if let Some(password) = body.password {
+        if password.len() < 6 {
+            return Err(ApiError::bad("password_too_short"));
+        }
+        new_hash = Some(hash_password(password).await?);
+    }
+
+    let updated = sqlx::query(
+        r#"UPDATE users SET
+             is_active = COALESCE($2, is_active),
+             role = COALESCE($3, role),
+             display_name = COALESCE($4, display_name),
+             password_hash = COALESCE($5, password_hash)
+           WHERE id = $1"#,
+    )
+    .bind(id)
+    .bind(body.is_active)
+    .bind(body.role.as_deref())
+    .bind(body.display_name.as_deref())
+    .bind(new_hash.clone())
+    .execute(&state.pool)
+    .await?;
+
+    if updated.rows_affected() == 0 {
+        return Err(ApiError::not_found("user_not_found"));
+    }
+    if body.is_active == Some(false) || new_hash.is_some() {
+        sqlx::query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL")
+            .bind(id)
+            .execute(&state.pool)
+            .await?;
+    }
+
+    crate::log::log(
+        &state.pool,
+        Some(actor.id),
+        Some(&actor.username),
+        "user_update",
+        None,
+        json!({ "user_id": id, "is_active": body.is_active, "role": body.role }),
+        Some(&client_ip(&headers)),
+    )
+    .await;
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn delete_user(
+    State(state): State<AppState>,
+    Extension(actor): Extension<AuthUser>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, ApiError> {
+    ensure_admin(&actor)?;
+    if id == actor.id {
+        return Err(ApiError::bad("cannot_deactivate_self"));
+    }
+    let target_admin: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND role = 'admin' AND is_active)",
+    )
+    .bind(id)
+    .fetch_one(&state.pool)
+    .await?;
+    if target_admin {
+        let admins: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM users WHERE role = 'admin' AND is_active")
+                .fetch_one(&state.pool)
+                .await?;
+        if admins <= 1 {
+            return Err(ApiError::bad("last_admin"));
+        }
+    }
+    let res = sqlx::query("UPDATE users SET is_active = false WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(ApiError::not_found("user_not_found"));
+    }
+    sqlx::query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    crate::log::log(
+        &state.pool,
+        Some(actor.id),
+        Some(&actor.username),
+        "user_disable",
+        None,
+        json!({ "user_id": id }),
+        Some(&client_ip(&headers)),
+    )
+    .await;
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub fn public_routes() -> Router<AppState> {
+    Router::new().route("/login", post(login))
+}
+
+pub fn protected_routes() -> Router<AppState> {
+    Router::new()
+        .route("/logout", post(logout))
+        .route("/me", get(me))
+        .route("/users", get(list_users).post(create_user))
+        .route("/users/{id}", patch(update_user).delete(delete_user))
+}
+

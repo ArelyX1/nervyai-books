@@ -1,0 +1,14 @@
+---
+import Base from '../layouts/Base.astro';
+import LoginApp from '../components/LoginApp.jsx';
+---
+<Base title="NervyAI Books Manager - Login">
+  <main class="page-center">
+    <div class="login-shell">
+      <LoginApp client:load />
+      <p class="small" style="color:#fff; text-align:center; margin-top:10px; text-shadow:1px 1px 0 #000;">
+        books.nervyai.xyz · a simple manager for Nervy Books
+      </p>
+    </div>
+  </main>
+</Base>

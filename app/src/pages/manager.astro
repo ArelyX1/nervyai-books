@@ -1,0 +1,60 @@
+---
+import Base from '../layouts/Base.astro';
+import ManagerApp from '../components/ManagerApp.jsx';
+import { getUserFromCookie } from '../lib/auth.js';
+
+const user = getUserFromCookie(Astro.request.headers.get('cookie') || '');
+if (!user) {
+  return Astro.redirect('/');
+}
+---
+<Base title="NervyAI Books Manager">
+  <main>
+    <!-- Painted by the browser before any JS runs, so the dashboard never
+         flashes before the welcome screen after login. -->
+    <div id="boot-splash" class="welcome-screen" role="status" aria-live="polite">
+      <div class="welcome-window">
+        <div class="welcome-titlebar">
+          <span class="welcome-title-label">Welcome</span>
+          <span class="welcome-title-buttons" aria-hidden="true">
+            <span>_</span>
+            <span>□</span>
+            <span>✕</span>
+          </span>
+        </div>
+        <div class="welcome-body">
+          <div class="welcome-text">Welcome <span id="boot-user">user</span></div>
+          <div class="welcome-sub">NervyAI Books Manager</div>
+          <div class="welcome-progress" aria-hidden="true">
+            <div class="boot-progress-fill"></div>
+          </div>
+          <div class="welcome-actions">
+            <button type="button" class="welcome-btn">Continue</button>
+          </div>
+        </div>
+      </div>
+      <div class="welcome-hint">Old-school desktop · click anywhere to continue</div>
+    </div>
+    <script is:inline>
+      (function () {
+        try {
+          var name = sessionStorage.getItem('nvmgr:welcome');
+          if (!name) return;
+          document.documentElement.classList.add('boot-welcome');
+          var user = document.getElementById('boot-user');
+          if (user) user.textContent = name;
+          var splash = document.getElementById('boot-splash');
+          if (splash) {
+            splash.addEventListener('click', function () {
+              document.documentElement.classList.remove('boot-welcome');
+              try { sessionStorage.removeItem('nvmgr:welcome'); } catch (err) {}
+            });
+          }
+        } catch (err) {
+          /* private mode / storage disabled */
+        }
+      })();
+    </script>
+    <ManagerApp client:load user={user} />
+  </main>
+</Base>

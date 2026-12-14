@@ -1,25 +1,45 @@
+#!/usr/bin/env python3
+import argparse
 import sys
 from pypdf import PdfReader, PdfWriter
 
-def update_pdf_metadata(pdf_path, metadata):
+
+def update_pdf_metadata(pdf_path, metadata, output=None):
     reader = PdfReader(pdf_path)
     writer = PdfWriter()
     writer.append(reader)
-    writer.add_metadata(metadata)
-    with open(pdf_path, 'wb') as f:
+    # preserve existing metadata where possible
+    existing = reader.metadata or {}
+    merged = {**{k: str(v) for k, v in existing.items() if v is not None}, **metadata}
+    writer.add_metadata(merged)
+    target = output or pdf_path
+    with open(target, "wb") as f:
         writer.write(f)
-    print(f'Metadatos actualizados: {pdf_path}')
+    print(f"Metadatos actualizados: {target}")
 
-# Uso: python3 updatePdfMeta.py input.pdf "/Title=El Arte de Amar" "/Author=Erich Fromm"
-if __name__ == '__main__':
-    if len(sys.argv) < 3:
-        print('Uso: python3 updatePdfMeta.py input.pdf "/Key=Value" ...')
-        sys.exit(1)
 
-    pdf_path = sys.argv[1]
+def parse_meta(items):
     metadata = {}
-    for arg in sys.argv[2:]:
-        key, _, value = arg.partition('=')
-        metadata[key] = value
+    for arg in items:
+        if "=" not in arg:
+            raise ValueError(f"Formato inválido: {arg}. Usa /Clave=Valor o Clave=Valor")
+        key, value = arg.split("=", 1)
+        key = key.strip()
+        if not key.startswith("/"):
+            key = "/" + key
+        metadata[key] = value.strip()
+    return metadata
 
-    update_pdf_metadata(pdf_path, metadata)
+
+def main():
+    p = argparse.ArgumentParser(description="Actualiza metadatos PDF.")
+    p.add_argument("input")
+    p.add_argument("meta", nargs="+", help='Ej: "/Title=Mi libro" "/Author=Autor"')
+    p.add_argument("-o", "--output", help="Archivo de salida (por defecto sobrescribe)")
+    args = p.parse_args()
+    metadata = parse_meta(args.meta)
+    update_pdf_metadata(args.input, metadata, output=args.output)
+
+
+if __name__ == "__main__":
+    main()

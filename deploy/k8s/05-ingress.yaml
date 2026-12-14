@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: books
+  namespace: nervyai
+spec:
+  # k3s usa "traefik"; con nginx cambia a "nginx"
+  ingressClassName: traefik
+  rules:
+    - host: books.nervyai.xyz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: books
+                port:
+                  number: 32012

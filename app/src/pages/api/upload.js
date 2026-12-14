@@ -1,0 +1,73 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { getUserFromCookie } from '../../lib/auth.js';
+import { BOOKS_ROOT, ensureBooksRoot, safeJoin, sanitizeName, uniqueDest, validateUploadedFile } from '../../lib/books.js';
+import { broadcast } from '../../lib/events.js';
+
+export const prerender = false;
+
+const MAX_FILES = 5;
+const MAX_FILE_SIZE = Number(process.env.MAX_FILE_SIZE_BYTES || 200 * 1024 * 1024); // 200MB default
+
+export async function POST({ request }) {
+  const user = getUserFromCookie(request.headers.get('cookie') || '');
+  if (!user) return json({ ok: false, error: 'unauthorized' }, 401);
+
+  const form = await request.formData();
+  const relPath = String(form.get('path') || '');
+  const files = form.getAll('files').filter((f) => f && typeof f === 'object' && 'arrayBuffer' in f);
+  if (!files.length) return json({ ok: false, error: 'no_files' }, 400);
+  if (files.length > MAX_FILES) return json({ ok: false, error: 'too_many_files', max: MAX_FILES }, 400);
+
+  ensureBooksRoot();
+  let dest;
+  try { dest = safeJoin(relPath); } catch { return json({ ok: false, error: 'invalid_path' }, 400); }
+  fs.mkdirSync(dest.full, { recursive: true });
+
+  const results = [];
+  for (const file of files) {
+    const original = sanitizeName(file.name || 'upload');
+    const ext = path.extname(original).toLowerCase();
+    if (file.size > MAX_FILE_SIZE) {
+      results.push({ name: original, ok: false, error: 'file_too_large', max: MAX_FILE_SIZE });
+      continue;
+    }
+    // write to temp
+    const tmp = path.join('/tmp', `upload-${Date.now()}-${Math.random().toString(16).slice(2)}${ext || ''}`);
+    const ab = await file.arrayBuffer();
+    fs.writeFileSync(tmp, Buffer.from(ab));
+
+    try {
+      const valid = validateUploadedFile(tmp, original, file.type || '');
+      if (!valid.ok) {
+        results.push({ name: original, ok: false, error: valid.reason, sniff: valid.sniff, risky: valid.risky });
+        continue;
+      }
+      // For zip-family, normalize extension to the detected one when it's safer? keep original ext.
+      const finalName = uniqueDest(dest.full, original);
+      const target = path.join(dest.full, finalName);
+      try {
+        fs.renameSync(tmp, target);
+      } catch (e) {
+        if (e && e.code === 'EXDEV') {
+          fs.copyFileSync(tmp, target);
+          fs.unlinkSync(tmp);
+        } else {
+          throw e;
+        }
+      }
+      results.push({ name: finalName, ok: true, size: file.size });
+    } catch (e) {
+      try { fs.unlinkSync(tmp); } catch {}
+      results.push({ name: original, ok: false, error: 'save_failed' });
+    }
+  }
+
+  const okCount = results.filter((r) => r.ok).length;
+  if (okCount > 0) broadcast('refresh', { reason: 'upload', path: relPath, count: okCount });
+  return json({ ok: okCount > 0, results, okCount, failCount: results.length - okCount });
+}
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+}

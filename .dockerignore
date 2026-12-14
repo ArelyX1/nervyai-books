@@ -1,0 +1,12 @@
+.git
+.venv
+__pycache__
+*.pyc
+app/node_modules
+app/dist
+*.log
+.DS_Store
+books
+server/target
+web/node_modules
+web/dist

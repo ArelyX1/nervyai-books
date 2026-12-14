@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nervyai
+---
+# Volumen de la librería (compartido por Nervy Books y el manager).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kavita-books-pvc
+  namespace: nervyai
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 20Gi
+---
+# Config vieja de Kavita: se conserva por si hace falta recuperar algo.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kavita-config-pvc
+  namespace: nervyai
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 2Gi
