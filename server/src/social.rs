@@ -171,7 +171,7 @@ pub async fn related_books(
            SELECT b.id, b.path, b.title, b.cover_path, b.cover_mtime, count(*)::bigint AS weight
            FROM other_books ob
            JOIN knowledge_nodes n ON n.id = ob.book_node AND n.kind = 'book'
-           JOIN books b ON b.path = n.label AND b.is_active
+           JOIN books b ON b.path = n.label AND b.is_active AND b.is_present
            WHERE b.path <> $1
            GROUP BY b.id, b.path, b.title, b.cover_path, b.cover_mtime
            ORDER BY weight DESC, lower(b.title)
