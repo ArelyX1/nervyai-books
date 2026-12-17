@@ -1144,7 +1144,9 @@ function ManagerApp({ user }) {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || "convert_failed");
-      setMsg(`Converted: ${name} -> ${data.output} (original removed)`);
+      setMsg(
+        data.pending ? `Conversion started: ${name} -> ${data.output}` : `Converted: ${name} -> ${data.output} (original removed)`
+      );
       await load(path);
     } catch (e) {
       setErr(`Could not convert ${name}. (${e.message || "error"})`);

@@ -1,6 +1,8 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { getUserFromCookie } from '../../lib/auth.js';
 import { convertFile, safeJoin } from '../../lib/books.js';
+import { getJob, startPdfConversion } from '../../lib/conversions.js';
 import { broadcast } from '../../lib/events.js';
 
 export async function POST({ request }) {
@@ -12,10 +14,16 @@ export async function POST({ request }) {
   const target = String(body?.target || '').toLowerCase().replace(/^\./, '');
   if (!relPath || !target) return json({ ok: false, error: 'missing_params' }, 400);
   try {
+    const src = safeJoin(relPath);
+    const srcExt = path.extname(src.full).toLowerCase();
+    if (srcExt === '.pdf' && (target === 'cbz' || target === 'epub')) {
+      const job = startPdfConversion({ relPath: src.rel, target, user });
+      return json({ ok: true, pending: true, jobId: job.id, output: job.output });
+    }
+
     const res = convertFile(relPath, target);
     // Solo se conserva el archivo convertido.
     try {
-      const src = safeJoin(relPath);
       const out = safeJoin(res.output);
       if (src.rel !== out.rel && fs.existsSync(src.full)) fs.rmSync(src.full, { force: true });
     } catch {
@@ -26,6 +34,15 @@ export async function POST({ request }) {
   } catch (e) {
     return json({ ok: false, error: e.message || 'convert_failed', detail: e.detail || undefined }, 400);
   }
+}
+
+export async function GET({ request }) {
+  const user = getUserFromCookie(request.headers.get('cookie') || '');
+  if (!user) return json({ ok: false, error: 'unauthorized' }, 401);
+  const id = new URL(request.url).searchParams.get('id') || '';
+  const job = getJob(id);
+  if (!job) return json({ ok: false, error: 'not_found' }, 404);
+  return json({ ok: true, job });
 }
 
 function json(data, status = 200) {

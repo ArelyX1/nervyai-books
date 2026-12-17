@@ -1822,6 +1822,134 @@ pub async fn rescan(
     })))
 }
 
+// ---------------------------------------------------------------- book replacement
+
+#[derive(Deserialize)]
+pub struct ReplaceBookBody {
+    old_path: String,
+    new_path: String,
+}
+
+/// Moves a book row (and its comments/ratings) from old_path to new_path after
+/// an in-place format conversion. If a row already exists for new_path, they
+/// are merged.
+pub async fn replace_book(
+    State(state): State<AppState>,
+    axum::Extension(user): axum::Extension<AuthUser>,
+    headers: HeaderMap,
+    Json(body): Json<ReplaceBookBody>,
+) -> Result<Json<Value>, ApiError> {
+    if user.role != "admin" {
+        return Err(ApiError::Forbidden("admin_required".into()));
+    }
+    let old_path = sanitize_rel(&body.old_path)?;
+    let new_path = sanitize_rel(&body.new_path)?;
+    if old_path == new_path {
+        return Err(ApiError::bad("same_path"));
+    }
+
+    let full = state.cfg.books_root.join(&new_path);
+    let metadata = tokio::fs::metadata(&full)
+        .await
+        .map_err(|_| ApiError::not_found("new_file_not_found"))?;
+    let format = FsPath::new(&new_path)
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_lowercase());
+    let folder_path = parent_rel(&new_path);
+    let size_bytes = metadata.len() as i64;
+
+    let mut tx = state.pool.begin().await?;
+    let old_id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM books WHERE path = $1")
+        .bind(&old_path)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let Some(old_id) = old_id else {
+        tx.commit().await?;
+        return Ok(Json(json!({
+            "ok": true, "moved": false, "reason": "old_not_found"
+        })));
+    };
+    let new_id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM books WHERE path = $1")
+        .bind(&new_path)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+    let (book_id, merged) = if let Some(new_id) = new_id {
+        sqlx::query(
+            r#"UPDATE books n SET
+                 description = COALESCE(n.description, o.description),
+                 metadata = o.metadata || n.metadata,
+                 cover_path = COALESCE(n.cover_path, o.cover_path),
+                 cover_mtime = COALESCE(n.cover_mtime, o.cover_mtime),
+                 dominant_color = COALESCE(n.dominant_color, o.dominant_color),
+                 text_color = COALESCE(n.text_color, o.text_color)
+               FROM books o
+               WHERE n.id = $1 AND o.id = $2"#,
+        )
+        .bind(new_id)
+        .bind(old_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE book_comments SET book_id = $1 WHERE book_id = $2")
+            .bind(new_id)
+            .bind(old_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "DELETE FROM book_ratings o USING book_ratings n
+             WHERE o.book_id = $2 AND n.book_id = $1 AND o.user_id = n.user_id",
+        )
+        .bind(new_id)
+        .bind(old_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE book_ratings SET book_id = $1 WHERE book_id = $2")
+            .bind(new_id)
+            .bind(old_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM books WHERE id = $1")
+            .bind(old_id)
+            .execute(&mut *tx)
+            .await?;
+        (new_id, true)
+    } else {
+        sqlx::query(
+            "UPDATE books
+             SET path = $2, folder_path = $3, format = $4, size_bytes = $5,
+                 is_present = true, updated_at = now()
+             WHERE id = $1",
+        )
+        .bind(old_id)
+        .bind(&new_path)
+        .bind(&folder_path)
+        .bind(&format)
+        .bind(size_bytes)
+        .execute(&mut *tx)
+        .await?;
+        (old_id, false)
+    };
+    tx.commit().await?;
+
+    crate::log::log(
+        &state.pool,
+        Some(user.id),
+        Some(&user.username),
+        "book_replace",
+        Some(&old_path),
+        json!({ "old": old_path, "new": new_path, "merged": merged, "book_id": book_id }),
+        Some(&client_ip(&headers)),
+    )
+    .await;
+
+    Ok(Json(json!({
+        "ok": true,
+        "moved": true,
+        "merged": merged,
+        "bookId": book_id
+    })))
+}
+
 // ---------------------------------------------------------------- health
 
 pub async fn health(State(state): State<AppState>) -> Response {

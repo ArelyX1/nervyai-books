@@ -73,6 +73,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/covers", post(library::upload_cover))
         .route("/rename", patch(library::rename))
         .route("/books/{id}", get(library::get_book))
+        .route("/books/replace", post(library::replace_book))
         .route("/books/{id}/rating", put(library::rate_book))
         .route("/books/{id}/comments", get(social::list_comments).post(social::add_comment))
         .route("/books/{id}/related", get(social::related_books))
