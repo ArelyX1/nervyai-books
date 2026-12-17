@@ -286,7 +286,7 @@ export function convertFile(relPath, targetExt) {
   const outFull = path.join(dir, outName);
 
   if (srcExt === '.pdf' && dstExt === '.cbz') {
-    runScript('pdf2cbz.py', [src.full, outFull, '--dpi', '140', '--format', 'webp', '--quality', '70', '--max-width', '1600']);
+    runScript('pdf2cbz.py', [src.full, outFull, '--quality', '82', '--max-width', '1800']);
   } else if (srcExt === '.pdf' && dstExt === '.epub') {
     runScript('pdfToEpub.py', [src.full, outFull]);
   } else if (srcExt === '.epub' && dstExt === '.pdf') {

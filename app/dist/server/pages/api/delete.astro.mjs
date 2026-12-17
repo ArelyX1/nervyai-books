@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { s as safeJoin } from '../../chunks/books_DZBSS2Vz.mjs';
+import { s as safeJoin } from '../../chunks/books_Ctz0miU2.mjs';
 import { g as getUserFromCookie } from '../../chunks/auth_BbvgtnZ-.mjs';
 import { B as BACKEND_URL } from '../../chunks/backend_Ds_RzooS.mjs';
 export { renderers } from '../../renderers.mjs';

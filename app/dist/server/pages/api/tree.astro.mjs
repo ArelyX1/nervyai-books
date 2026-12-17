@@ -1,5 +1,5 @@
 import { g as getUserFromCookie } from '../../chunks/auth_BbvgtnZ-.mjs';
-import { a as listTree } from '../../chunks/books_DZBSS2Vz.mjs';
+import { a as listTree } from '../../chunks/books_Ctz0miU2.mjs';
 export { renderers } from '../../renderers.mjs';
 
 async function GET({ request }) {

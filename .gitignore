@@ -11,3 +11,6 @@
 # Variables de entorno
 .env
 /server/.env
+
+__pycache__/
+*.pyc

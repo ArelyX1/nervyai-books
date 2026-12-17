@@ -35,6 +35,7 @@ COPY --from=build /app/package.json ./package.json
 COPY pdf2cbz.py /app/scripts/pdf2cbz.py
 COPY pdfToEpub.py /app/scripts/pdfToEpub.py
 COPY updatePdfMeta.py /app/scripts/updatePdfMeta.py
+COPY app/scripts/converters /app/scripts/converters
 RUN chmod +x /app/scripts/*.py
 
 EXPOSE 4321

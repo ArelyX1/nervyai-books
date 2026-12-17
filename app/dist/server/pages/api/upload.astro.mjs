@@ -3,7 +3,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { g as getUserFromCookie } from '../../chunks/auth_BbvgtnZ-.mjs';
-import { e as ensureBooksRoot, s as safeJoin, b as sanitizeName, v as validateUploadedFile, u as uniqueDest } from '../../chunks/books_DZBSS2Vz.mjs';
+import { e as ensureBooksRoot, s as safeJoin, b as sanitizeName, v as validateUploadedFile, u as uniqueDest } from '../../chunks/books_Ctz0miU2.mjs';
 import { b as broadcast } from '../../chunks/events_DNgYMBkJ.mjs';
 export { renderers } from '../../renderers.mjs';
 

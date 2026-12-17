@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { s as safeJoin } from '../../chunks/books_DZBSS2Vz.mjs';
+import { s as safeJoin } from '../../chunks/books_Ctz0miU2.mjs';
 import { g as getUserFromCookie } from '../../chunks/auth_BbvgtnZ-.mjs';
 export { renderers } from '../../renderers.mjs';
 
