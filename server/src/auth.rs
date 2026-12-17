@@ -108,7 +108,7 @@ async fn mbooks_authorized(pool: &PgPool, user_id: Uuid) -> Result<bool, sqlx::E
               AND ur.revoked_at IS NULL
               AND (ur.expires_at IS NULL OR ur.expires_at > now())
               AND (r.is_superuser OR r.rank <= 20)
-              AND (a.code = 'mbooks' OR ra.code = 'mbooks'
+              AND (a.code = 'MBK' OR ra.code = 'MBK'
                    OR (a.id IS NULL AND ra.id IS NULL))
         )
         "#,
@@ -620,7 +620,7 @@ pub async fn list_users(
                 WHERE ur.user_id = u.id
                   AND ur.revoked_at IS NULL
                   AND (ur.expires_at IS NULL OR ur.expires_at > now())
-                  AND (a.code = 'mbooks' OR ra.code = 'mbooks'
+                  AND (a.code = 'MBK' OR ra.code = 'MBK'
                        OR (a.id IS NULL AND ra.id IS NULL AND r.rank <= 20))
            )
         ORDER BY u.created_at ASC
