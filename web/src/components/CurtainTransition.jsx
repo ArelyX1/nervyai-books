@@ -16,14 +16,14 @@ export default function CurtainTransition({ onReveal, onDone }) {
   doneRef.current = onDone;
 
   useEffect(() => {
-    const t1 = setTimeout(() => {
-      revealRef.current?.();
-      setPhase('out');
-    }, 820);
-    const t2 = setTimeout(() => doneRef.current?.(), 1560);
+    // Primero cambia la vista (debajo de la cortina cerrada) y después se abre.
+    const t1 = setTimeout(() => revealRef.current?.(), 760);
+    const t2 = setTimeout(() => setPhase('out'), 900);
+    const t3 = setTimeout(() => doneRef.current?.(), 1620);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
+      clearTimeout(t3);
     };
   }, []);
 

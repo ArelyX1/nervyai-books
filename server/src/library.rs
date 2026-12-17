@@ -423,6 +423,7 @@ pub async fn library(
             r#"INSERT INTO folders (path, name, cover_path, cover_mtime)
                SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::bigint[])
                ON CONFLICT (path) DO UPDATE SET
+                 is_present = true,
                  name = EXCLUDED.name,
                  cover_path = EXCLUDED.cover_path,
                  cover_mtime = EXCLUDED.cover_mtime,
@@ -448,6 +449,7 @@ pub async fn library(
             r#"INSERT INTO books (path, folder_path, title, cover_path, cover_mtime, format, size_bytes)
                SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::text[], $5::bigint[], $6::text[], $7::bigint[])
                ON CONFLICT (path) DO UPDATE SET
+                 is_present = true,
                  folder_path = EXCLUDED.folder_path,
                  cover_path = EXCLUDED.cover_path,
                  cover_mtime = EXCLUDED.cover_mtime,
@@ -979,7 +981,7 @@ pub async fn upload_cover(
 
     if is_folder {
         let res = sqlx::query(
-            "UPDATE folders SET cover_path=$2, cover_mtime=$3, dominant_color=$4, text_color=$5 WHERE path=$1",
+            "UPDATE folders SET cover_path=$2, cover_mtime=$3, dominant_color=$4, text_color=$5, is_present=true WHERE path=$1",
         )
         .bind(&target)
         .bind(&cover_rel)
@@ -1016,6 +1018,7 @@ pub async fn upload_cover(
             r#"INSERT INTO books (path, folder_path, title, cover_path, cover_mtime, dominant_color, text_color, format)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
                ON CONFLICT (path) DO UPDATE SET
+                 is_present=true,
                  cover_path=EXCLUDED.cover_path, cover_mtime=EXCLUDED.cover_mtime,
                  dominant_color=EXCLUDED.dominant_color, text_color=EXCLUDED.text_color"#,
         )
@@ -1275,7 +1278,7 @@ pub async fn visibility(
         match (body.kind.as_str(), tokio::fs::metadata(&full).await) {
             ("folder", Ok(m)) if m.is_dir() => {
                 let name = rel.rsplit('/').next().unwrap_or(&rel);
-                sqlx::query("INSERT INTO folders (path, name) VALUES ($1,$2) ON CONFLICT DO NOTHING")
+                sqlx::query("INSERT INTO folders (path, name) VALUES ($1,$2) ON CONFLICT (path) DO UPDATE SET is_present = true")
                     .bind(&rel)
                     .bind(name)
                     .execute(&state.pool)
@@ -1291,7 +1294,7 @@ pub async fn visibility(
                     .map(|e| e.to_string_lossy().to_lowercase());
                 sqlx::query(
                     "INSERT INTO books (path, folder_path, title, format, size_bytes)
-                     VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
+                     VALUES ($1,$2,$3,$4,$5) ON CONFLICT (path) DO UPDATE SET is_present = true",
                 )
                 .bind(&rel)
                 .bind(parent_rel(&rel))
@@ -1716,14 +1719,9 @@ pub async fn metadata_fields(State(state): State<AppState>) -> Result<Json<Value
 
 // ---------------------------------------------------------------- rescan
 
-pub async fn rescan(
-    State(state): State<AppState>,
-    axum::Extension(user): axum::Extension<AuthUser>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
-    if user.role != "admin" {
-        return Err(ApiError::Forbidden("admin_required".into()));
-    }
+/// Reconcilia la DB con el disco: marca inactivo lo que ya no existe.
+/// Se ejecuta al arrancar, cada 6 horas y al borrar desde el manager.
+pub async fn rescan_all(state: &AppState) -> Result<(usize, usize, u64, u64), ApiError> {
     let root = state.cfg.books_root.clone();
     let (folders, books) = tokio::task::spawn_blocking(move || {
         let mut folders = Vec::new();
@@ -1765,20 +1763,44 @@ pub async fn rescan(
 
     let mut tx = state.pool.begin().await?;
     let hidden_folders = sqlx::query(
-        "UPDATE folders SET is_active=false WHERE NOT (path = ANY($1::text[])) AND is_active",
+        "UPDATE folders SET is_present = false WHERE NOT (path = ANY($1::text[])) AND is_present",
     )
     .bind(&folders)
     .execute(&mut *tx)
     .await?
     .rows_affected();
+    sqlx::query(
+        "UPDATE folders SET is_present = true WHERE path = ANY($1::text[]) AND NOT is_present",
+    )
+    .bind(&folders)
+    .execute(&mut *tx)
+    .await?;
     let hidden_books = sqlx::query(
-        "UPDATE books SET is_active=false WHERE NOT (path = ANY($1::text[])) AND is_active",
+        "UPDATE books SET is_present = false WHERE NOT (path = ANY($1::text[])) AND is_present",
     )
     .bind(&books)
     .execute(&mut *tx)
     .await?
     .rows_affected();
+    sqlx::query(
+        "UPDATE books SET is_present = true WHERE path = ANY($1::text[]) AND NOT is_present",
+    )
+    .bind(&books)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
+    Ok((folders.len(), books.len(), hidden_folders, hidden_books))
+}
+
+pub async fn rescan(
+    State(state): State<AppState>,
+    axum::Extension(user): axum::Extension<AuthUser>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    if user.role != "admin" {
+        return Err(ApiError::Forbidden("admin_required".into()));
+    }
+    let (folders, books, hidden_folders, hidden_books) = rescan_all(&state).await?;
 
     crate::log::log(
         &state.pool,
@@ -1786,15 +1808,15 @@ pub async fn rescan(
         Some(&user.username),
         "rescan",
         None,
-        json!({ "folders": folders.len(), "books": books.len(), "hidden_folders": hidden_folders, "hidden_books": hidden_books }),
+        json!({ "folders": folders, "books": books, "hidden_folders": hidden_folders, "hidden_books": hidden_books }),
         Some(&client_ip(&headers)),
     )
     .await;
 
     Ok(Json(json!({
         "ok": true,
-        "folders": folders.len(),
-        "books": books.len(),
+        "folders": folders,
+        "books": books,
         "hiddenFolders": hidden_folders,
         "hiddenBooks": hidden_books
     })))

@@ -100,6 +100,8 @@ spec:
                   fieldPath: metadata.namespace
             - name: MAX_FILE_SIZE_BYTES
               value: "209715200" # 200MB
+            - name: NODE_OPTIONS
+              value: "--max-old-space-size=768"
             - name: APP_SECRET
               valueFrom:
                 secretKeyRef:
@@ -108,10 +110,10 @@ spec:
           resources:
             requests:
               cpu: 50m
-              memory: 96Mi
+              memory: 128Mi
             limits:
-              cpu: 500m
-              memory: 384Mi
+              cpu: "1"
+              memory: 1Gi
           readinessProbe:
             httpGet:
               path: /

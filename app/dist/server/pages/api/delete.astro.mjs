@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { s as safeJoin } from '../../chunks/books_DZBSS2Vz.mjs';
-import { g as getUserFromCookie } from '../../chunks/auth_B8n8cKjm.mjs';
+import { g as getUserFromCookie } from '../../chunks/auth_BbvgtnZ-.mjs';
+import { B as BACKEND_URL } from '../../chunks/backend_Ds_RzooS.mjs';
 export { renderers } from '../../renderers.mjs';
 
 async function POST({ request }) {
@@ -20,6 +21,17 @@ async function POST({ request }) {
     const { full } = safeJoin(rel);
     if (!fs.existsSync(full)) return json({ ok: false, error: 'not_found' }, 404);
     fs.rmSync(full, { recursive: true, force: false });
+    // Mantiene la DB del backend en sincronía (marca como inactivo lo que ya no existe).
+    if (user.backendCookie) {
+      try {
+        await fetch(`${BACKEND_URL}/api/rescan`, {
+          method: 'POST',
+          headers: { cookie: user.backendCookie },
+        });
+      } catch {
+        /* best effort */
+      }
+    }
     return json({ ok: true, path: rel });
   } catch (e) {
     return json({ ok: false, error: e.message || 'delete_failed' }, 500);

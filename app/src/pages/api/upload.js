@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { getUserFromCookie } from '../../lib/auth.js';
 import { BOOKS_ROOT, ensureBooksRoot, safeJoin, sanitizeName, uniqueDest, validateUploadedFile } from '../../lib/books.js';
 import { broadcast } from '../../lib/events.js';
@@ -32,10 +34,15 @@ export async function POST({ request }) {
       results.push({ name: original, ok: false, error: 'file_too_large', max: MAX_FILE_SIZE });
       continue;
     }
-    // write to temp
+    // write to temp without duplicating the Blob in memory
     const tmp = path.join('/tmp', `upload-${Date.now()}-${Math.random().toString(16).slice(2)}${ext || ''}`);
-    const ab = await file.arrayBuffer();
-    fs.writeFileSync(tmp, Buffer.from(ab));
+    try {
+      await pipeline(Readable.fromWeb(file.stream()), fs.createWriteStream(tmp));
+    } catch {
+      try { fs.unlinkSync(tmp); } catch {}
+      results.push({ name: original, ok: false, error: 'write_failed' });
+      continue;
+    }
 
     try {
       const valid = validateUploadedFile(tmp, original, file.type || '');

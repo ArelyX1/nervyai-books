@@ -14,11 +14,22 @@ CREATE TABLE IF NOT EXISTS users (
   username      text NOT NULL UNIQUE,
   password_hash text NOT NULL,
   display_name  text,
-  role          text NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member')),
+  role          text NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member', 'guest')),
   is_active     boolean NOT NULL DEFAULT true,
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'member', 'guest'));
+
+-- nai-usr is the central identity database. This local row is a shadow used by
+-- sessions and activity_log foreign keys; nai_user_id points to
+-- identity.user_account.id in nai-usr.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS nai_user_id uuid;
+CREATE UNIQUE INDEX IF NOT EXISTS users_nai_user_idx
+  ON users (nai_user_id) WHERE nai_user_id IS NOT NULL;
+COMMENT ON COLUMN users.nai_user_id IS 'identity.user_account.id in nai-usr';
 
 -- ---------------------------------------------------------------- sesiones
 CREATE TABLE IF NOT EXISTS sessions (
@@ -53,6 +64,8 @@ CREATE TABLE IF NOT EXISTS folders (
 -- Bases ya existentes: agrega id uuid si falta.
 ALTER TABLE folders ADD COLUMN IF NOT EXISTS id uuid NOT NULL DEFAULT gen_random_uuid();
 ALTER TABLE folders ADD COLUMN IF NOT EXISTS metadata jsonb NOT NULL DEFAULT '{}'::jsonb;
+-- is_active = user visibility. is_present = the path exists on disk right now.
+ALTER TABLE folders ADD COLUMN IF NOT EXISTS is_present boolean NOT NULL DEFAULT true;
 CREATE UNIQUE INDEX IF NOT EXISTS folders_id_idx ON folders (id);
 CREATE INDEX IF NOT EXISTS folders_metadata_idx ON folders USING gin (metadata);
 
@@ -77,6 +90,8 @@ CREATE TABLE IF NOT EXISTS books (
 );
 ALTER TABLE books ADD COLUMN IF NOT EXISTS id uuid NOT NULL DEFAULT gen_random_uuid();
 ALTER TABLE books ADD COLUMN IF NOT EXISTS metadata jsonb NOT NULL DEFAULT '{}'::jsonb;
+-- is_active = user visibility. is_present = the path exists on disk right now.
+ALTER TABLE books ADD COLUMN IF NOT EXISTS is_present boolean NOT NULL DEFAULT true;
 CREATE UNIQUE INDEX IF NOT EXISTS books_id_idx ON books (id);
 CREATE INDEX IF NOT EXISTS books_folder_idx ON books (folder_path);
 CREATE INDEX IF NOT EXISTS books_metadata_idx ON books USING gin (metadata);
@@ -308,9 +323,10 @@ DROP TRIGGER IF EXISTS books_visibility ON books;
 CREATE TRIGGER books_visibility AFTER UPDATE OF is_active ON books
   FOR EACH ROW EXECUTE FUNCTION log_visibility_change();
 
--- Las vistas son la única puerta de lectura del front: ocultan lo inactivo.
+-- Las vistas son la única puerta de lectura del front: ocultan lo inactivo
+-- (visibility) y lo que ya no existe en disco (presence).
 CREATE OR REPLACE VIEW visible_folders AS
-  SELECT * FROM folders WHERE is_active;
+  SELECT * FROM folders WHERE is_active AND is_present;
 
 CREATE OR REPLACE VIEW visible_books AS
-  SELECT * FROM books WHERE is_active;
+  SELECT * FROM books WHERE is_active AND is_present;

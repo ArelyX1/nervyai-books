@@ -1,4 +1,4 @@
-import { g as getUserFromCookie } from '../../chunks/auth_B8n8cKjm.mjs';
+import { g as getUserFromCookie } from '../../chunks/auth_BbvgtnZ-.mjs';
 import { l as listDir } from '../../chunks/books_DZBSS2Vz.mjs';
 export { renderers } from '../../renderers.mjs';
 

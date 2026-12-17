@@ -21,6 +21,7 @@ const json = (body) => ({
 
 export const api = {
   me: () => request('/api/me'),
+  guest: () => request('/api/guest', { method: 'POST' }),
   login: (username, password) =>
     request('/api/login', { method: 'POST', ...json({ username, password }) }),
   logout: () => request('/api/logout', { method: 'POST' }),

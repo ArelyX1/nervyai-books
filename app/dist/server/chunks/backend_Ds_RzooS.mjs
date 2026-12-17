@@ -1,4 +1,4 @@
-import { g as getUserFromCookie } from './auth_B8n8cKjm.mjs';
+import { g as getUserFromCookie } from './auth_BbvgtnZ-.mjs';
 
 const BACKEND_URL = (process.env.BACKEND_URL || 'http://127.0.0.1:8787').replace(/\/+$/, '');
 

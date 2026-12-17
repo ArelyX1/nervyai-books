@@ -1,4 +1,4 @@
-import { s as sessionUser, u as unauthorized, b as backendFetch, p as proxy, a as backendUnavailable } from '../../chunks/backend_D6x7WN5p.mjs';
+import { s as sessionUser, u as unauthorized, b as backendFetch, p as proxy, a as backendUnavailable } from '../../chunks/backend_Ds_RzooS.mjs';
 export { renderers } from '../../renderers.mjs';
 
 async function GET({ request, url }) {
@@ -6,11 +6,20 @@ async function GET({ request, url }) {
   if (!user) return unauthorized();
   try {
     const kind = url.searchParams.get('kind') || 'folder';
-    const path = url.searchParams.get('path') || '';
-    const res = await backendFetch(
-      user,
-      `/api/item?kind=${encodeURIComponent(kind)}&path=${encodeURIComponent(path)}`
-    );
+    const rel = url.searchParams.get('path') || '';
+    const qs = `kind=${encodeURIComponent(kind)}&path=${encodeURIComponent(rel)}`;
+
+    let res = await backendFetch(user, `/api/item?${qs}`);
+    if (res.status === 404) {
+      // El archivo puede existir en disco pero no estar registrado aún en la DB
+      // (p. ej. recién convertido): se escanea su carpeta y se reintenta.
+      const parent = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+      await backendFetch(
+        user,
+        `/api/library?path=${encodeURIComponent(parent)}&include_hidden=true`
+      );
+      res = await backendFetch(user, `/api/item?${qs}`);
+    }
     return proxy(res);
   } catch (e) {
     return backendUnavailable(e);

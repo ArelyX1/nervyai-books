@@ -1,6 +1,6 @@
 import { e as createComponent, k as renderComponent, r as renderTemplate, m as maybeRenderHead } from '../chunks/astro/server_Ctvo2tiV.mjs';
 import 'piccolore';
-import { $ as $$Base } from '../chunks/Base_CImEA4Mo.mjs';
+import { $ as $$Base } from '../chunks/Base_B_sKgpyO.mjs';
 import { jsxs, jsx } from 'react/jsx-runtime';
 import { useRef, useState, useEffect } from 'react';
 export { renderers } from '../renderers.mjs';
@@ -142,12 +142,12 @@ function LoginApp() {
 }
 
 const $$Index = createComponent(($$result, $$props, $$slots) => {
-  return renderTemplate`${renderComponent($$result, "Base", $$Base, { "title": "NervyAI Books Manager - Login" }, { "default": ($$result2) => renderTemplate` ${maybeRenderHead()}<main class="page-center"> <div class="login-shell"> ${renderComponent($$result2, "LoginApp", LoginApp, { "client:load": true, "client:component-hydration": "load", "client:component-path": "/home/arelyxl/Downloads/Repos/neravy-books/app/src/components/LoginApp.jsx", "client:component-export": "default" })} <p class="small" style="color:#fff; text-align:center; margin-top:10px; text-shadow:1px 1px 0 #000;">
+  return renderTemplate`${renderComponent($$result, "Base", $$Base, { "title": "NervyAI Books Manager - Login" }, { "default": ($$result2) => renderTemplate` ${maybeRenderHead()}<main class="page-center"> <div class="login-shell"> ${renderComponent($$result2, "LoginApp", LoginApp, { "client:load": true, "client:component-hydration": "load", "client:component-path": "/home/arelyxl/Downloads/Repos/Nervyai-books/app/src/components/LoginApp.jsx", "client:component-export": "default" })} <p class="small" style="color:#fff; text-align:center; margin-top:10px; text-shadow:1px 1px 0 #000;">
 books.nervyai.xyz · a simple manager for Nervy Books
 </p> </div> </main> ` })}`;
-}, "/home/arelyxl/Downloads/Repos/neravy-books/app/src/pages/index.astro", void 0);
+}, "/home/arelyxl/Downloads/Repos/Nervyai-books/app/src/pages/index.astro", void 0);
 
-const $$file = "/home/arelyxl/Downloads/Repos/neravy-books/app/src/pages/index.astro";
+const $$file = "/home/arelyxl/Downloads/Repos/Nervyai-books/app/src/pages/index.astro";
 const $$url = "";
 
 const _page = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({

@@ -11,7 +11,7 @@ FROM rust:1-bookworm AS server
 WORKDIR /src/server
 COPY server/Cargo.toml server/Cargo.lock ./
 COPY server/src ./src
-COPY db ./db
+COPY db /src/db
 RUN cargo build --release
 
 # ---------- runtime ----------

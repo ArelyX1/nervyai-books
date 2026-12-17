@@ -1,10 +1,10 @@
 import { e as createComponent, k as renderComponent, r as renderTemplate, h as createAstro, m as maybeRenderHead } from '../chunks/astro/server_Ctvo2tiV.mjs';
 import 'piccolore';
-import { $ as $$Base } from '../chunks/Base_CImEA4Mo.mjs';
+import { $ as $$Base } from '../chunks/Base_B_sKgpyO.mjs';
 import { jsxs, jsx, Fragment } from 'react/jsx-runtime';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useDragControls, motion, animate, AnimatePresence } from 'motion/react';
-import { g as getUserFromCookie } from '../chunks/auth_B8n8cKjm.mjs';
+import { g as getUserFromCookie } from '../chunks/auth_BbvgtnZ-.mjs';
 export { renderers } from '../renderers.mjs';
 
 function Window({
@@ -487,6 +487,198 @@ function TreeNode({ node, level, currentPath, expanded, onToggle, onOpen }) {
     ) })
   ] });
 }
+function levenshtein(a, b) {
+  const m = a.length;
+  const n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  let prev = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) {
+      cur[j] = Math.min(
+        prev[j] + 1,
+        cur[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+function fuzzyScore(option, query) {
+  const o = String(option).toLowerCase();
+  const q = String(query).toLowerCase().trim();
+  if (!q) return 1;
+  if (o === q) return 100;
+  if (o.startsWith(q)) return 90 - Math.min(10, o.length - q.length);
+  const idx = o.indexOf(q);
+  if (idx >= 0) return 80 - Math.min(10, idx);
+  let best = 0;
+  for (const token of o.split(/[^a-z0-9]+/).filter(Boolean)) {
+    best = Math.max(best, 60 - levenshtein(token, q) * 8);
+  }
+  return Math.max(0, best);
+}
+function useClickOutside(ref, open, onClose) {
+  useEffect(() => {
+    if (!open) return void 0;
+    const onDown = (e) => {
+      if (!ref.current?.contains(e.target)) onClose();
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [open, onClose, ref]);
+}
+function ValueInput({ value, onChange, options, placeholder, disabled }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+  useClickOutside(wrapRef, open, () => setOpen(false));
+  const matches = useMemo(() => {
+    const scored = (options || []).map((option) => [option, fuzzyScore(option, value)]).filter(([, score]) => score > 0).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    return scored.map(([option]) => option);
+  }, [options, value]);
+  const exact = (options || []).some((o) => o.toLowerCase() === String(value).toLowerCase().trim());
+  return /* @__PURE__ */ jsxs("div", { className: "meta-value", ref: wrapRef, children: [
+    /* @__PURE__ */ jsx(
+      "input",
+      {
+        className: "field",
+        value,
+        placeholder,
+        disabled,
+        onChange: (e) => onChange(e.target.value),
+        onFocus: () => setOpen(true),
+        onKeyDown: (e) => {
+          if (e.key === "Escape") setOpen(false);
+          if (e.key === "Enter" && open) {
+            e.preventDefault();
+            setOpen(false);
+          }
+        }
+      }
+    ),
+    open && (matches.length > 0 || String(value).trim()) ? /* @__PURE__ */ jsxs("ul", { className: "meta-value-list", children: [
+      String(value).trim() && !exact ? /* @__PURE__ */ jsx("li", { children: /* @__PURE__ */ jsxs("button", { type: "button", className: "is-new", onClick: () => setOpen(false), children: [
+        "+ Use “",
+        value,
+        "” (new)"
+      ] }) }) : null,
+      matches.map((option, i) => /* @__PURE__ */ jsx("li", { children: /* @__PURE__ */ jsx(
+        "button",
+        {
+          type: "button",
+          className: i === 0 && !exact ? "is-nearest" : "",
+          onClick: () => {
+            onChange(option);
+            setOpen(false);
+          },
+          children: option
+        }
+      ) }, option))
+    ] }) : null
+  ] });
+}
+function parseItems(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return [];
+  if (raw.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map((v) => String(v));
+    } catch {
+    }
+  }
+  return raw.split(",").map((v) => v.trim()).filter(Boolean);
+}
+function ListInput({ value, onChange, options, placeholder, disabled }) {
+  const items = parseItems(value);
+  const commit = (next) => onChange(JSON.stringify(next));
+  return /* @__PURE__ */ jsxs("div", { className: "meta-multi", children: [
+    items.map((item, i) => /* @__PURE__ */ jsxs("div", { className: "meta-multi-row", children: [
+      /* @__PURE__ */ jsx(
+        ValueInput,
+        {
+          value: item,
+          options,
+          placeholder,
+          disabled,
+          onChange: (v) => {
+            const next = [...items];
+            next[i] = v;
+            commit(next);
+          }
+        }
+      ),
+      /* @__PURE__ */ jsx(
+        "button",
+        {
+          type: "button",
+          className: "btn danger",
+          onClick: () => commit(items.filter((_, j) => j !== i)),
+          disabled,
+          "aria-label": "Remove value",
+          children: "✕"
+        }
+      )
+    ] }, i)),
+    /* @__PURE__ */ jsx(
+      "button",
+      {
+        type: "button",
+        className: "btn meta-multi-add",
+        onClick: () => commit([...items, ""]),
+        disabled,
+        children: "+ Add value"
+      }
+    )
+  ] });
+}
+function MetaAdd({ catalog, rows, onAdd }) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+  useClickOutside(wrapRef, open, () => setOpen(false));
+  const available = catalog.filter(
+    (f) => f.key !== "orcid" && !rows.some((r) => r.key === f.key)
+  );
+  const list = available.map((f) => [f, fuzzyScore(`${f.label} ${f.key}`, query)]).filter(([, score]) => score > 0).sort((a, b) => b[1] - a[1]).map(([f]) => f);
+  return /* @__PURE__ */ jsxs("div", { className: "meta-add", ref: wrapRef, children: [
+    /* @__PURE__ */ jsx(
+      "input",
+      {
+        className: "field",
+        placeholder: "+ Add catalog field…",
+        value: query,
+        disabled: false,
+        onChange: (e) => {
+          setQuery(e.target.value);
+          setOpen(true);
+        },
+        onFocus: () => setOpen(true)
+      }
+    ),
+    open ? /* @__PURE__ */ jsxs("ul", { className: "meta-add-list", children: [
+      list.map((f) => /* @__PURE__ */ jsx("li", { children: /* @__PURE__ */ jsxs(
+        "button",
+        {
+          type: "button",
+          onClick: () => {
+            onAdd(f.key);
+            setQuery("");
+            setOpen(false);
+          },
+          children: [
+            f.label,
+            " ",
+            /* @__PURE__ */ jsx("span", { children: f.key })
+          ]
+        }
+      ) }, f.key)),
+      list.length === 0 ? /* @__PURE__ */ jsx("li", { className: "meta-add-empty", children: "No matches" }) : null
+    ] }) : null
+  ] });
+}
 const WINDOW_DEFS = [
   { id: "files", title: "File Explorer", icon: "🗂️" },
   { id: "health", title: "System Health", icon: "📊" },
@@ -544,6 +736,8 @@ function ManagerApp({ user }) {
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [moveDest, setMoveDest] = useState("");
+  const [moving, setMoving] = useState(false);
   const [selectedTargets, setSelectedTargets] = useState({});
   const [busyConvert, setBusyConvert] = useState({});
   const [uploading, setUploading] = useState(false);
@@ -551,18 +745,48 @@ function ManagerApp({ user }) {
   const [pendingFiles, setPendingFiles] = useState([]);
   const [dragOver, setDragOver] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
-  const [newUser, setNewUser] = useState({ username: "", password: "", role: "member" });
-  const [creatingUser, setCreatingUser] = useState(false);
+  const [users, setUsers] = useState([]);
   const [itemTarget, setItemTarget] = useState("");
+  const [itemName, setItemName] = useState("");
   const [itemInfo, setItemInfo] = useState(null);
   const [itemDesc, setItemDesc] = useState("");
   const [metaRows, setMetaRows] = useState([]);
   const [metaCatalog, setMetaCatalog] = useState([]);
+  const [metaValues, setMetaValues] = useState({});
+  const [metaModes, setMetaModes] = useState({});
+  const [orcids, setOrcids] = useState({});
   const [coverFile, setCoverFile] = useState(null);
   const [itemBusy, setItemBusy] = useState(false);
   const coverInputRef = useRef(null);
+  async function loadUsers() {
+    try {
+      const res = await fetch("/api/users");
+      const data = await res.json();
+      if (res.ok) setUsers(data.users || []);
+    } catch {
+    }
+  }
+  useEffect(() => {
+    loadUsers();
+  }, []);
   useEffect(() => {
     fetch("/api/meta-fields").then((r) => r.json()).then((d) => setMetaCatalog(d.fields || [])).catch(() => {
+    });
+    fetch("/api/meta-values").then((r) => r.json()).then((d) => {
+      const values = {};
+      const modes = {};
+      for (const field of d.fields || []) {
+        values[field.key] = (field.values || []).map((v) => v.value);
+        modes[field.key] = field.filterMode || "facet";
+      }
+      setMetaValues(values);
+      setMetaModes(modes);
+      setMetaCatalog((prev) => {
+        const known = new Set(prev.map((f) => f.key));
+        const extra = (d.fields || []).filter((f) => !known.has(f.key)).map((f) => ({ key: f.key, label: f.label, valueType: f.valueType }));
+        return [...prev, ...extra];
+      });
+    }).catch(() => {
     });
   }, []);
   const fileInputRef = useRef(null);
@@ -845,6 +1069,30 @@ function ManagerApp({ user }) {
       setDeleting(false);
     }
   }
+  async function moveSelected() {
+    if (!selected || !moveDest) return;
+    setErr("");
+    setMsg("");
+    setMoving(true);
+    try {
+      const res = await fetch("/api/move", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: selected.relPath, to: moveDest === "." ? "" : moveDest })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || "move_failed");
+      setMsg(`Moved: ${selected.relPath} → ${data.path}`);
+      setSelected(null);
+      setMoveDest("");
+      await load(path);
+      await loadTree();
+    } catch (e) {
+      setErr("Could not move. " + (e.message || ""));
+    } finally {
+      setMoving(false);
+    }
+  }
   async function createSubfolder() {
     if (destPath === null) {
       setErr("Select a destination folder first.");
@@ -896,33 +1144,12 @@ function ManagerApp({ user }) {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || "convert_failed");
-      setMsg(`Converted: ${name} -> ${data.output}`);
+      setMsg(`Converted: ${name} -> ${data.output} (original removed)`);
       await load(path);
     } catch (e) {
       setErr(`Could not convert ${name}. (${e.message || "error"})`);
     } finally {
       setBusyConvert((m) => ({ ...m, [relPath]: false }));
-    }
-  }
-  async function createUser(e) {
-    e.preventDefault();
-    setErr("");
-    setMsg("");
-    setCreatingUser(true);
-    try {
-      const res = await fetch("/api/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newUser)
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) throw new Error(data.error || "create_user_failed");
-      setMsg(`User "${data.user.username}" created`);
-      setNewUser({ username: "", password: "", role: "member" });
-    } catch (e2) {
-      setErr(String(e2.message || e2));
-    } finally {
-      setCreatingUser(false);
     }
   }
   async function loadItem(target) {
@@ -938,13 +1165,25 @@ function ManagerApp({ user }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "load_failed");
       setItemInfo({ kind, ...data });
+      setItemName(
+        kind === "folder" ? data.name || data.path.split("/").pop() : (data.path.split("/").pop() || "").replace(/\.[^.]+$/, "")
+      );
       setItemDesc(data.description || "");
+      const raw = data.metadata || {};
       setMetaRows(
-        Object.entries(data.metadata || {}).map(([key, value]) => ({
+        Object.entries(raw).filter(([key]) => key !== "orcid").map(([key, value]) => ({
           key,
           value: Array.isArray(value) || value && typeof value === "object" ? JSON.stringify(value) : String(value ?? "")
         }))
       );
+      const authorName = String(raw.author || "").split(",")[0].trim();
+      if (raw.orcid && typeof raw.orcid === "object" && !Array.isArray(raw.orcid)) {
+        setOrcids(raw.orcid);
+      } else if (typeof raw.orcid === "string" && authorName) {
+        setOrcids({ [authorName]: raw.orcid });
+      } else {
+        setOrcids({});
+      }
       setCoverFile(null);
       if (coverInputRef.current) coverInputRef.current.value = "";
     } catch (e2) {
@@ -952,6 +1191,21 @@ function ManagerApp({ user }) {
       setErr(String(e2.message || e2));
     } finally {
       setItemBusy(false);
+    }
+  }
+  async function refreshMetaValues() {
+    try {
+      const res = await fetch("/api/meta-values");
+      const d = await res.json();
+      const values = {};
+      const modes = {};
+      for (const f of d.fields || []) {
+        values[f.key] = (f.values || []).map((v) => v.value);
+        modes[f.key] = f.filterMode || "facet";
+      }
+      setMetaValues(values);
+      setMetaModes(modes);
+    } catch {
     }
   }
   async function saveItemMeta(e) {
@@ -968,24 +1222,66 @@ function ManagerApp({ user }) {
         const field = metaCatalog.find((f) => f.key === key);
         metadata[key] = field?.valueType === "list" ? parseListValue(row.value) : parseMetaValue(row.value);
       }
+      const authorNames = [
+        ...metaRows.filter((r) => r.key === "author").flatMap((r) => String(r.value).split(",")),
+        ...metaRows.filter((r) => r.key === "coauthors").flatMap((r) => String(r.value).split(","))
+      ].map((n) => n.trim()).filter(Boolean);
+      const orcidMap = Object.fromEntries(
+        Object.entries(orcids).map(([name, value]) => [name, String(value || "").trim()]).filter(([name, value]) => value && authorNames.includes(name))
+      );
+      if (Object.keys(orcidMap).length) metadata.orcid = orcidMap;
       const remove = Object.keys(itemInfo.metadata || {}).filter((k) => !(k in metadata));
+      const payload = { kind: itemInfo.kind, path: itemInfo.path, description: itemDesc };
+      if (itemInfo.kind !== "folder") {
+        payload.metadata = metadata;
+        payload.remove = remove;
+      }
       const res = await fetch("/api/item", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "save_failed");
+      setItemInfo({ ...itemInfo, metadata: data.metadata, description: itemDesc });
+      await refreshMetaValues();
+      setMsg("Metadata saved");
+    } catch (e2) {
+      setErr(String(e2.message || e2));
+    } finally {
+      setItemBusy(false);
+    }
+  }
+  async function renameItem() {
+    if (!itemInfo || !itemName.trim()) return;
+    setErr("");
+    setMsg("");
+    setItemBusy(true);
+    try {
+      const res = await fetch("/api/rename", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           kind: itemInfo.kind,
           path: itemInfo.path,
-          description: itemDesc,
-          metadata,
-          remove
+          name: itemName.trim(),
+          description: itemDesc
         })
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "save_failed");
-      setItemInfo({ ...itemInfo, metadata: data.metadata, description: itemDesc });
-      setMsg("Metadata saved");
-    } catch (e2) {
-      setErr(String(e2.message || e2));
+      if (!res.ok || !data.ok) throw new Error(data.error || "rename_failed");
+      const oldPath = itemInfo.path;
+      const newPath = data.path;
+      const rebased = path === oldPath ? newPath : path.startsWith(oldPath + "/") ? newPath + path.slice(oldPath.length) : path;
+      await loadItem(`${itemInfo.kind}:${newPath}`);
+      if (rebased !== path) await openPath(rebased);
+      else {
+        await load(path);
+        await loadTree();
+      }
+      setMsg(`Renamed to ${newPath}`);
+    } catch (e) {
+      setErr("Could not rename. " + (e.message || ""));
     } finally {
       setItemBusy(false);
     }
@@ -1039,6 +1335,16 @@ function ManagerApp({ user }) {
       /* @__PURE__ */ jsx("button", { className: "btn", onClick: () => load(path), disabled: loading, title: "Refresh", children: "⟲ Refresh" }),
       /* @__PURE__ */ jsx("button", { className: "btn", onClick: loadTree, disabled: treeLoading, title: "Reload the folder index", children: "🗂️ Index" }),
       /* @__PURE__ */ jsx("span", { className: "toolbar-selection", title: selected?.relPath || "", children: selected ? `${selected.type === "dir" ? "📁" : "📄"} ${selected.name}` : "Nothing selected" }),
+      /* @__PURE__ */ jsx(
+        "button",
+        {
+          className: "btn",
+          onClick: () => selected?.type === "dir" && openPath(selected.relPath),
+          disabled: !selected || selected.type !== "dir",
+          title: "Open the selected folder",
+          children: "📂 Open"
+        }
+      ),
       /* @__PURE__ */ jsx(
         "button",
         {
@@ -1155,6 +1461,34 @@ function ManagerApp({ user }) {
               }
             )
           ] }) : /* @__PURE__ */ jsx("span", { className: "small muted", children: "No conversion available" }),
+          /* @__PURE__ */ jsxs("div", { className: "move-row", children: [
+            /* @__PURE__ */ jsxs(
+              "select",
+              {
+                className: "field details-select",
+                value: moveDest,
+                onChange: (e) => setMoveDest(e.target.value),
+                disabled: moving,
+                "aria-label": "Destination folder",
+                children: [
+                  /* @__PURE__ */ jsx("option", { value: "", children: "Move to…" }),
+                  /* @__PURE__ */ jsx("option", { value: ".", children: "🏠 /books (root)" }),
+                  dirs.filter((d) => {
+                    const parent2 = selected.relPath.includes("/") ? selected.relPath.slice(0, selected.relPath.lastIndexOf("/")) : "";
+                    if (d.path === parent2) return false;
+                    if (d.path === selected.relPath) return false;
+                    if (selected.type === "dir" && d.path.startsWith(selected.relPath + "/")) return false;
+                    return true;
+                  }).map((d) => /* @__PURE__ */ jsxs("option", { value: d.path, children: [
+                    " ".repeat(Math.max(0, d.depth - 1) * 3),
+                    "📁 ",
+                    d.name
+                  ] }, d.path))
+                ]
+              }
+            ),
+            /* @__PURE__ */ jsx("button", { className: "btn", onClick: moveSelected, disabled: moving || !moveDest, children: moving ? "Moving…" : "Move" })
+          ] }),
           /* @__PURE__ */ jsx("button", { className: "btn", onClick: () => setSelected(null), children: "Close" })
         ]
       }
@@ -1312,57 +1646,17 @@ function ManagerApp({ user }) {
       label: `${e.type === "dir" ? "📁" : "📄"} ${e.name}`
     }))
   ];
-  const usersWindow = /* @__PURE__ */ jsxs("form", { className: "panel-body", onSubmit: createUser, children: [
-    /* @__PURE__ */ jsx("label", { className: "label", htmlFor: "nuName", children: "Username" }),
-    /* @__PURE__ */ jsx(
-      "input",
-      {
-        id: "nuName",
-        className: "field",
-        value: newUser.username,
-        onChange: (e) => setNewUser({ ...newUser, username: e.target.value }),
-        autoComplete: "off",
-        disabled: creatingUser
-      }
-    ),
-    /* @__PURE__ */ jsx("label", { className: "label", htmlFor: "nuPass", style: { marginTop: 8 }, children: "Password" }),
-    /* @__PURE__ */ jsx(
-      "input",
-      {
-        id: "nuPass",
-        className: "field",
-        type: "password",
-        value: newUser.password,
-        onChange: (e) => setNewUser({ ...newUser, password: e.target.value }),
-        autoComplete: "new-password",
-        disabled: creatingUser
-      }
-    ),
-    /* @__PURE__ */ jsx("label", { className: "label", htmlFor: "nuRole", style: { marginTop: 8 }, children: "Role" }),
-    /* @__PURE__ */ jsxs(
-      "select",
-      {
-        id: "nuRole",
-        className: "field",
-        value: newUser.role,
-        onChange: (e) => setNewUser({ ...newUser, role: e.target.value }),
-        disabled: creatingUser,
-        children: [
-          /* @__PURE__ */ jsx("option", { value: "member", children: "member" }),
-          /* @__PURE__ */ jsx("option", { value: "admin", children: "admin" })
-        ]
-      }
-    ),
-    /* @__PURE__ */ jsx("div", { className: "form-row", children: /* @__PURE__ */ jsx(
-      "button",
-      {
-        className: "btn primary",
-        type: "submit",
-        disabled: creatingUser || !newUser.username.trim() || newUser.password.length < 6,
-        children: creatingUser ? "Creating…" : "Add user"
-      }
-    ) }),
-    /* @__PURE__ */ jsx("p", { className: "small muted", style: { margin: "8px 0 0" }, children: "Minimum 6 characters. The user can sign in to the manager and the library." })
+  const usersWindow = /* @__PURE__ */ jsxs("div", { className: "panel-body", children: [
+    /* @__PURE__ */ jsx("label", { className: "label", children: "Users with access to mbooks" }),
+    /* @__PURE__ */ jsxs("div", { className: "user-list", children: [
+      users.map((u) => /* @__PURE__ */ jsxs("div", { className: "user-select", children: [
+        /* @__PURE__ */ jsx("span", { className: "user-select-name", children: u.displayName || u.username }),
+        /* @__PURE__ */ jsx("span", { className: "badge", children: u.role }),
+        !u.isActive ? /* @__PURE__ */ jsx("span", { className: "badge user-off", children: "off" }) : null
+      ] }, u.id)),
+      users.length === 0 ? /* @__PURE__ */ jsx("span", { className: "small muted", children: "No users with access." }) : null
+    ] }),
+    /* @__PURE__ */ jsx("p", { className: "small muted", style: { margin: "8px 0 0" }, children: "Read-only. Identities and permissions are managed in nai-usr." })
   ] });
   const itemWindow = /* @__PURE__ */ jsxs("div", { className: "panel-body", children: [
     /* @__PURE__ */ jsx("label", { className: "label", htmlFor: "itemTarget", children: "Target (folder or book)" }),
@@ -1387,6 +1681,30 @@ function ManagerApp({ user }) {
           /* @__PURE__ */ jsx("b", { children: itemInfo.name || itemInfo.title || itemInfo.path }),
           /* @__PURE__ */ jsx("div", { className: "muted mono", children: itemInfo.id })
         ] })
+      ] }),
+      /* @__PURE__ */ jsx("label", { className: "label", htmlFor: "itemName", children: "Name" }),
+      /* @__PURE__ */ jsxs("div", { className: "form-row", children: [
+        /* @__PURE__ */ jsx(
+          "input",
+          {
+            id: "itemName",
+            className: "field",
+            style: { flex: "1 1 160px" },
+            value: itemName,
+            onChange: (e) => setItemName(e.target.value),
+            disabled: itemBusy
+          }
+        ),
+        /* @__PURE__ */ jsx(
+          "button",
+          {
+            type: "button",
+            className: "btn",
+            onClick: renameItem,
+            disabled: itemBusy || !itemName.trim(),
+            children: "Rename"
+          }
+        )
       ] }),
       /* @__PURE__ */ jsx("label", { className: "label", htmlFor: "coverFile", children: "Cover image" }),
       /* @__PURE__ */ jsxs("div", { className: "form-row", children: [
@@ -1426,83 +1744,140 @@ function ManagerApp({ user }) {
             disabled: itemBusy
           }
         ),
-        /* @__PURE__ */ jsx("label", { className: "label", children: "Metadata" }),
-        /* @__PURE__ */ jsx("datalist", { id: "meta-keys", children: metaCatalog.map((f) => /* @__PURE__ */ jsx("option", { value: f.key, children: f.label }, f.key)) }),
-        /* @__PURE__ */ jsx("div", { className: "meta-list", children: metaRows.map((row, i) => {
-          const field = metaCatalog.find((f) => f.key === row.key);
-          return /* @__PURE__ */ jsxs("div", { className: "meta-row", children: [
-            /* @__PURE__ */ jsx(
-              "input",
-              {
-                className: "field",
-                list: "meta-keys",
-                placeholder: "key",
-                value: row.key,
-                onChange: (e) => {
-                  const next = [...metaRows];
-                  next[i] = { ...row, key: e.target.value };
-                  setMetaRows(next);
-                },
-                disabled: itemBusy
-              }
-            ),
-            /* @__PURE__ */ jsx(
-              "input",
-              {
-                className: "field",
-                placeholder: field?.valueType === "list" ? "value1, value2, …" : "value",
-                value: row.value,
-                onChange: (e) => {
-                  const next = [...metaRows];
-                  next[i] = { ...row, value: e.target.value };
-                  setMetaRows(next);
-                },
-                disabled: itemBusy
-              }
-            ),
+        itemInfo.kind === "folder" ? /* @__PURE__ */ jsx("p", { className: "small muted", style: { margin: "4px 0 8px" }, children: "Folders only allow cover and description." }) : /* @__PURE__ */ jsxs(Fragment, { children: [
+          /* @__PURE__ */ jsx("label", { className: "label", children: "Metadata" }),
+          /* @__PURE__ */ jsx("datalist", { id: "meta-keys", children: metaCatalog.filter((f) => f.key !== "orcid").map((f) => /* @__PURE__ */ jsx("option", { value: f.key, children: f.label }, f.key)) }),
+          /* @__PURE__ */ jsx("label", { className: "label", children: "ORCID (linked to author / co-author)" }),
+          (() => {
+            const names = [
+              ...metaRows.filter((r) => r.key === "author").flatMap((r) => String(r.value).split(",")),
+              ...metaRows.filter((r) => r.key === "coauthors").flatMap((r) => String(r.value).split(","))
+            ].map((n) => n.trim()).filter(Boolean);
+            if (!names.length) {
+              return /* @__PURE__ */ jsx("p", { className: "small muted", style: { margin: "0 0 8px" }, children: "Add an author or co-author first." });
+            }
+            return names.map((name) => /* @__PURE__ */ jsxs("div", { className: "orcid-row", children: [
+              /* @__PURE__ */ jsx("span", { className: "orcid-author", children: name }),
+              /* @__PURE__ */ jsx(
+                "input",
+                {
+                  className: "field",
+                  placeholder: "0000-0000-0000-0000",
+                  value: orcids[name] || "",
+                  onChange: (e) => setOrcids({ ...orcids, [name]: e.target.value }),
+                  disabled: itemBusy
+                }
+              )
+            ] }, name));
+          })(),
+          metaRows.length ? /* @__PURE__ */ jsxs(Fragment, { children: [
+            /* @__PURE__ */ jsx("label", { className: "label", children: "Existing metadata" }),
+            /* @__PURE__ */ jsx("div", { className: "meta-chips", children: metaRows.map((row, i) => /* @__PURE__ */ jsxs("span", { className: "meta-chip", children: [
+              /* @__PURE__ */ jsx("b", { children: row.key }),
+              row.value ? /* @__PURE__ */ jsxs("span", { children: [
+                ": ",
+                row.value
+              ] }) : null,
+              /* @__PURE__ */ jsx(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => setMetaRows(metaRows.filter((_, j) => j !== i)),
+                  disabled: itemBusy,
+                  "aria-label": `Remove ${row.key}`,
+                  children: "✕"
+                }
+              )
+            ] }, `${row.key}-${i}`)) })
+          ] }) : null,
+          /* @__PURE__ */ jsx("div", { className: "meta-list", children: metaRows.map((row, i) => {
+            const field = metaCatalog.find((f) => f.key === row.key);
+            const mode = metaModes[row.key] || "facet";
+            const showList = mode !== "text" && (metaValues[row.key] || []).length > 0;
+            return /* @__PURE__ */ jsxs("div", { className: "meta-row", children: [
+              /* @__PURE__ */ jsx(
+                "input",
+                {
+                  className: "field",
+                  list: "meta-keys",
+                  placeholder: "key",
+                  value: row.key,
+                  onChange: (e) => {
+                    const next = [...metaRows];
+                    next[i] = { ...row, key: e.target.value };
+                    setMetaRows(next);
+                  },
+                  disabled: itemBusy
+                }
+              ),
+              field?.valueType === "list" ? /* @__PURE__ */ jsx(
+                ListInput,
+                {
+                  value: row.value,
+                  options: showList ? metaValues[row.key] : [],
+                  placeholder: "value",
+                  disabled: itemBusy,
+                  onChange: (value) => {
+                    const next = [...metaRows];
+                    next[i] = { ...row, value };
+                    setMetaRows(next);
+                  }
+                }
+              ) : field?.valueType === "date" && (!row.value || /^\d{4}-\d{2}-\d{2}/.test(row.value)) ? /* @__PURE__ */ jsx(
+                "input",
+                {
+                  className: "field meta-date",
+                  type: "date",
+                  value: String(row.value).slice(0, 10),
+                  onChange: (e) => {
+                    const next = [...metaRows];
+                    next[i] = { ...row, value: e.target.value };
+                    setMetaRows(next);
+                  },
+                  disabled: itemBusy
+                }
+              ) : /* @__PURE__ */ jsx(
+                ValueInput,
+                {
+                  value: row.value,
+                  options: showList ? metaValues[row.key] : [],
+                  placeholder: field?.valueType === "list" ? "value1, value2, …" : "value",
+                  disabled: itemBusy,
+                  onChange: (value) => {
+                    const next = [...metaRows];
+                    next[i] = { ...row, value };
+                    setMetaRows(next);
+                  }
+                }
+              ),
+              /* @__PURE__ */ jsx(
+                "button",
+                {
+                  type: "button",
+                  className: "btn danger",
+                  onClick: () => setMetaRows(metaRows.filter((_, j) => j !== i)),
+                  disabled: itemBusy,
+                  "aria-label": "Remove field",
+                  children: "✕"
+                }
+              )
+            ] }, i);
+          }) }),
+          /* @__PURE__ */ jsxs("div", { className: "form-row", children: [
+            /* @__PURE__ */ jsx(MetaAdd, { catalog: metaCatalog, rows: metaRows, onAdd: (key) => setMetaRows([...metaRows, { key, value: "" }]) }),
             /* @__PURE__ */ jsx(
               "button",
               {
                 type: "button",
-                className: "btn danger",
-                onClick: () => setMetaRows(metaRows.filter((_, j) => j !== i)),
+                className: "btn",
+                onClick: () => setMetaRows([...metaRows, { key: "", value: "" }]),
                 disabled: itemBusy,
-                "aria-label": "Remove field",
-                children: "✕"
+                children: "+ Custom field"
               }
             )
-          ] }, i);
-        }) }),
-        /* @__PURE__ */ jsxs("div", { className: "form-row", children: [
-          /* @__PURE__ */ jsxs(
-            "select",
-            {
-              className: "field meta-add-select",
-              value: "",
-              onChange: (e) => {
-                if (!e.target.value) return;
-                setMetaRows([...metaRows, { key: e.target.value, value: "" }]);
-                e.target.value = "";
-              },
-              disabled: itemBusy,
-              children: [
-                /* @__PURE__ */ jsx("option", { value: "", children: "+ Add catalog field…" }),
-                metaCatalog.filter((f) => !metaRows.some((r) => r.key === f.key)).map((f) => /* @__PURE__ */ jsx("option", { value: f.key, children: f.label }, f.key))
-              ]
-            }
-          ),
-          /* @__PURE__ */ jsx(
-            "button",
-            {
-              type: "button",
-              className: "btn",
-              onClick: () => setMetaRows([...metaRows, { key: "", value: "" }]),
-              disabled: itemBusy,
-              children: "+ Custom field"
-            }
-          ),
-          /* @__PURE__ */ jsx("button", { className: "btn primary", type: "submit", disabled: itemBusy, children: itemBusy ? "Saving…" : "Save metadata" })
-        ] })
+          ] })
+        ] }),
+        /* @__PURE__ */ jsx("div", { className: "form-row", children: /* @__PURE__ */ jsx("button", { className: "btn primary", type: "submit", disabled: itemBusy, children: itemBusy ? "Saving…" : "Save changes" }) })
       ] })
     ] }) : /* @__PURE__ */ jsx("p", { className: "small muted", style: { margin: "8px 0 0" }, children: "Select a folder or book to edit its cover and metadata." })
   ] });
@@ -1640,10 +2015,10 @@ const $$Manager = createComponent(($$result, $$props, $$slots) => {
           /* private mode / storage disabled */
         }
       })();
-    <\/script> `, " </main> "])), maybeRenderHead(), renderComponent($$result2, "ManagerApp", ManagerApp, { "client:load": true, "user": user, "client:component-hydration": "load", "client:component-path": "/home/arelyxl/Downloads/Repos/neravy-books/app/src/components/ManagerApp.jsx", "client:component-export": "default" })) })}`;
-}, "/home/arelyxl/Downloads/Repos/neravy-books/app/src/pages/manager.astro", void 0);
+    <\/script> `, " </main> "])), maybeRenderHead(), renderComponent($$result2, "ManagerApp", ManagerApp, { "client:load": true, "user": user, "client:component-hydration": "load", "client:component-path": "/home/arelyxl/Downloads/Repos/Nervyai-books/app/src/components/ManagerApp.jsx", "client:component-export": "default" })) })}`;
+}, "/home/arelyxl/Downloads/Repos/Nervyai-books/app/src/pages/manager.astro", void 0);
 
-const $$file = "/home/arelyxl/Downloads/Repos/neravy-books/app/src/pages/manager.astro";
+const $$file = "/home/arelyxl/Downloads/Repos/Nervyai-books/app/src/pages/manager.astro";
 const $$url = "/manager";
 
 const _page = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({

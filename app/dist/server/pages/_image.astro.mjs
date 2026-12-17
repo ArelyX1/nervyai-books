@@ -1,2 +1,2 @@
-export { a as page } from '../chunks/node_DJQGx6qe.mjs';
+export { a as page } from '../chunks/node_BBM7RXeu.mjs';
 export { renderers } from '../renderers.mjs';

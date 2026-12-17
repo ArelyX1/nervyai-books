@@ -4,6 +4,7 @@ use std::path::PathBuf;
 #[derive(Clone, Debug)]
 pub struct Config {
     pub database_url: String,
+    pub nai_usr_database_url: String,
     pub bind: String,
     pub books_root: PathBuf,
     pub web_dist: PathBuf,
@@ -16,11 +17,12 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn from_env() -> Result<Self> {
-        let _ = dotenvy::dotenv();
+    pub fn from_env() -> Result<Self> {        let _ = dotenvy::dotenv();
 
         let database_url = std::env::var("DATABASE_URL")
             .unwrap_or_else(|_| "postgresql:///nervy_books?host=/var/run/postgresql".into());
+        let nai_usr_database_url = std::env::var("NAI_USR_DATABASE_URL")
+            .unwrap_or_else(|_| "postgresql:///nai-usr?host=/var/run/postgresql".into());
 
         let books_root = PathBuf::from(
             std::env::var("BOOKS_ROOT").unwrap_or_else(|_| "../books".into()),
@@ -43,6 +45,7 @@ impl Config {
 
         Ok(Self {
             database_url,
+            nai_usr_database_url,
             bind: std::env::var("BIND").unwrap_or_else(|_| "127.0.0.1:8787".into()),
             books_root,
             web_dist,
@@ -63,4 +66,15 @@ impl Config {
                 * 1024,
         })
     }
+}
+
+/// Hide the password before a database URL reaches logs or error messages.
+pub fn redact_database_url(url: &str) -> String {
+    if let Some((scheme, rest)) = url.split_once("://") {
+        if let Some((credentials, tail)) = rest.split_once('@') {
+            let user = credentials.split(':').next().unwrap_or("");
+            return format!("{scheme}://{user}:****@{tail}");
+        }
+    }
+    url.to_string()
 }

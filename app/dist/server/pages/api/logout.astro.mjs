@@ -1,5 +1,5 @@
-import { g as getUserFromCookie, d as clearSessionCookie } from '../../chunks/auth_B8n8cKjm.mjs';
-import { B as BACKEND_URL } from '../../chunks/backend_D6x7WN5p.mjs';
+import { g as getUserFromCookie, d as clearSessionCookie } from '../../chunks/auth_BbvgtnZ-.mjs';
+import { B as BACKEND_URL } from '../../chunks/backend_Ds_RzooS.mjs';
 export { renderers } from '../../renderers.mjs';
 
 async function POST({ request }) {

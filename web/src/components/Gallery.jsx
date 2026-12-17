@@ -1,6 +1,23 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { placeholderLook } from '../lib/placeholder.js';
+import Typewriter from './Typewriter.jsx';
+
+const BRAND_TITLE = 'NervyAI Books';
+
+const BRAND_LINES = [
+  'I think, therefore I export.',
+  'A library is a mind that remembers.',
+  'Every book is a door that opens inward.',
+  'To read is to borrow another life.',
+  'Knowledge grows when it is shared.',
+  'Order is the shape of care.',
+  'The archive is a conversation across time.',
+  'We are what we remember, and what we choose to keep.',
+  'A page is a thought that learned to wait.',
+];
+
+const BRAND_PHRASES = BRAND_LINES.flatMap((line) => [BRAND_TITLE, line]);
 
 /**
  * Vista archivo: sin scroll de página. La rueda/el swipe mueve la columna
@@ -101,6 +118,10 @@ export default function Gallery({ folders, onOpen }) {
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
     >
+      <div className="archive-brand">
+        <Typewriter phrases={BRAND_PHRASES} />
+      </div>
+
       <div className="archive-stage">
         <div className="archive-stack">
           <motion.div

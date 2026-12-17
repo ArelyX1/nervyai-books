@@ -20,6 +20,28 @@ export default function Login({ onLoggedIn }) {
     return () => clearInterval(t);
   }, [cooldownMs > 0]);
 
+  async function enterAsGuest() {
+    setError('');
+    setLoading(true);
+    try {
+      const res = await fetch('/api/guest', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        onLoggedIn(data.user);
+        return;
+      }
+      setError(
+        data.error === 'guest_disabled'
+          ? 'Guest access is disabled.'
+          : 'Could not enter as guest.'
+      );
+    } catch {
+      setError('Network error while entering as guest.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function onSubmit(e) {
     e.preventDefault();
     setError('');
@@ -146,6 +168,17 @@ export default function Login({ onLoggedIn }) {
               <button className="btn primary login-submit" type="submit" disabled={loading || blocked}>
                 {loading ? 'Signing in…' : 'Sign in'}
               </button>
+            </div>
+            <div className="login-guest">
+              <button
+                type="button"
+                className="btn guest-btn"
+                onClick={enterAsGuest}
+                disabled={loading || blocked}
+              >
+                Continue as guest
+              </button>
+              <span className="small muted">Read only · no rating or comments</span>
             </div>
           </form>
         </div>

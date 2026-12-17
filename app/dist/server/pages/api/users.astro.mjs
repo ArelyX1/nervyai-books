@@ -1,5 +1,15 @@
-import { s as sessionUser, u as unauthorized, b as backendFetch, p as proxy, a as backendUnavailable } from '../../chunks/backend_D6x7WN5p.mjs';
+import { s as sessionUser, u as unauthorized, p as proxy, b as backendFetch, a as backendUnavailable } from '../../chunks/backend_Ds_RzooS.mjs';
 export { renderers } from '../../renderers.mjs';
+
+async function GET({ request }) {
+  const user = sessionUser(request);
+  if (!user) return unauthorized();
+  try {
+    return proxy(await backendFetch(user, '/api/users'));
+  } catch (e) {
+    return backendUnavailable(e);
+  }
+}
 
 async function POST({ request }) {
   const user = sessionUser(request);
@@ -19,6 +29,7 @@ async function POST({ request }) {
 
 const _page = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
   __proto__: null,
+  GET,
   POST
 }, Symbol.toStringTag, { value: 'Module' }));
 

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import https from 'node:https';
 import path from 'node:path';
-import { g as getUserFromCookie } from '../../chunks/auth_B8n8cKjm.mjs';
+import { g as getUserFromCookie } from '../../chunks/auth_BbvgtnZ-.mjs';
 export { renderers } from '../../renderers.mjs';
 
 const BOOKS_ROOT = process.env.BOOKS_DIR || '/books';

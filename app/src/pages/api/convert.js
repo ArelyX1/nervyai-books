@@ -1,5 +1,6 @@
+import fs from 'node:fs';
 import { getUserFromCookie } from '../../lib/auth.js';
-import { convertFile } from '../../lib/books.js';
+import { convertFile, safeJoin } from '../../lib/books.js';
 import { broadcast } from '../../lib/events.js';
 
 export async function POST({ request }) {
@@ -12,6 +13,14 @@ export async function POST({ request }) {
   if (!relPath || !target) return json({ ok: false, error: 'missing_params' }, 400);
   try {
     const res = convertFile(relPath, target);
+    // Solo se conserva el archivo convertido.
+    try {
+      const src = safeJoin(relPath);
+      const out = safeJoin(res.output);
+      if (src.rel !== out.rel && fs.existsSync(src.full)) fs.rmSync(src.full, { force: true });
+    } catch {
+      /* la conversión ya se completó */
+    }
     broadcast('refresh', { reason: 'convert', path: relPath, output: res.output });
     return json(res);
   } catch (e) {

@@ -17,7 +17,7 @@ spec:
         - name: books
           # cambia por tu imagen publicada
           image: arelyxl/nervy-books:latest
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
           ports:
             - containerPort: 8787
           env:
@@ -32,6 +32,9 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef: { name: nervy-books-secret, key: DATABASE_URL }
+            - name: NAI_USR_DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: nai-usr-secret, key: DATABASE_URL }
             - name: ADMIN_USER
               valueFrom:
                 secretKeyRef: { name: nervy-books-secret, key: ADMIN_USER }

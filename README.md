@@ -82,7 +82,7 @@ Con `npm run build`, el backend sirve todo en `http://127.0.0.1:8787`.
 
 | Método | Ruta | Descripción |
 | ------ | ---- | ----------- |
-| POST | `/api/login` | Login (rate limit 5 intentos / 3 min) |
+| POST | `/api/login` | Login contra `nai-usr` (`app=mbooks` exige Papu/admin; `books` acepta cualquier rol) |
 | POST | `/api/logout` | Cerrar sesión |
 | GET | `/api/me` | Usuario actual |
 | GET | `/api/library?path=&include_hidden=` | Listado de una carpeta (sincroniza DB desde disco) |
@@ -92,18 +92,38 @@ Con `npm run build`, el backend sirve todo en `http://127.0.0.1:8787`.
 | PATCH | `/api/visibility` | Ocultar/mostrar (`is_active`) |
 | POST | `/api/rescan` | Re-escanear la raíz (admin) |
 | GET | `/api/activity` | Últimas entradas del log |
-| GET/POST | `/api/users` | Listar/crear usuarios (admin) |
-| PATCH/DELETE | `/api/users/{id}` | Activar/desactivar/eliminar usuario (admin) |
+| GET | `/api/users` | Lista de solo lectura de usuarios de `nai-usr` relacionados con `mbooks` (admin) |
 
 ## Notas de implementación
 
 - Las vistas `visible_folders` / `visible_books` filtran `is_active`; el front
   nunca ve elementos ocultos salvo en configuración (`include_hidden=true`).
 - Un trigger registra cada cambio de visibilidad en `activity_log`.
+- `is_active` es la visibilidad elegida por el usuario; `is_present` indica si la
+  ruta existe en disco. El rescan solo actualiza `is_present`, así no pisa lo que
+  el usuario ocultó o restauró.
 - Los colores dominantes se calculan en Rust al vuelo y se cachean en la DB
   (histograma 16×16×16 + luminancia para elegir letra blanca/negra).
 - Las contraseñas usan Argon2. Las sesiones son tokens aleatorios guardados
   hasheados (SHA-256) en la DB y enviados en cookie HttpOnly.
+
+## Identidad central: nai-usr
+
+La autenticación de usuarios ahora se resuelve contra la base central
+`nai-usr` (`identity.user_account`), no contra la tabla local `users`.
+
+- `NAI_USR_DATABASE_URL` apunta a `nai-usr`.
+- `mbooks` exige rol Papu o administrador/manager del app `mbooks`
+  (`rank <= 20`). `books` acepta cualquier usuario activo.
+- El botón de invitado sigue usando el usuario local `guest` de solo lectura.
+- La tabla local `users` se conserva únicamente como sombra para
+  `sessions` y `activity_log`. Se agregó `users.nai_user_id` (uuid, único)
+  apuntando a `identity.user_account.id`. El cambio está documentado en
+  `db/schema.sql`.
+- `/api/users` es ahora de solo lectura y lista los usuarios de `nai-usr`
+  relacionados con el app `mbooks`. Los endpoints de crear/editar/eliminar
+  usuario se eliminaron del backend.
+- El frontend no se modificó.
 
 ## Despliegue
 

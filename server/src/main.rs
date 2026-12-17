@@ -29,15 +29,34 @@ async fn main() -> anyhow::Result<()> {
 
     let cfg = Config::from_env()?;
     let pool = db::connect(&cfg).await?;
+    let nai_pool = db::connect_nai_usr(&cfg).await?;
     db::bootstrap(&pool, &cfg).await?;
 
     tracing::info!("books root: {}", cfg.books_root.display());
     tracing::info!("web dist:   {}", cfg.web_dist.display());
+    tracing::info!(
+        "nai-usr db: {}",
+        config::redact_database_url(&cfg.nai_usr_database_url)
+    );
 
     let state = AppState {
         pool,
+        nai_pool,
         cfg: Arc::new(cfg.clone()),
     };
+
+    // Limpieza automática: reconcilia la DB con el disco al arrancar y cada 6h.
+    {
+        let state = state.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(err) = library::rescan_all(&state).await {
+                    tracing::warn!("automatic rescan failed: {err:?}");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(6 * 60 * 60)).await;
+            }
+        });
+    }
 
     let public_api = Router::new()
         .route("/health", get(library::health))

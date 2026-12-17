@@ -1,5 +1,6 @@
-import { g as getUserFromCookie } from '../../chunks/auth_B8n8cKjm.mjs';
-import { c as convertFile } from '../../chunks/books_DZBSS2Vz.mjs';
+import fs from 'node:fs';
+import { g as getUserFromCookie } from '../../chunks/auth_BbvgtnZ-.mjs';
+import { c as convertFile, s as safeJoin } from '../../chunks/books_DZBSS2Vz.mjs';
 import { b as broadcast } from '../../chunks/events_DNgYMBkJ.mjs';
 export { renderers } from '../../renderers.mjs';
 
@@ -13,6 +14,14 @@ async function POST({ request }) {
   if (!relPath || !target) return json({ ok: false, error: 'missing_params' }, 400);
   try {
     const res = convertFile(relPath, target);
+    // Solo se conserva el archivo convertido.
+    try {
+      const src = safeJoin(relPath);
+      const out = safeJoin(res.output);
+      if (src.rel !== out.rel && fs.existsSync(src.full)) fs.rmSync(src.full, { force: true });
+    } catch {
+      /* la conversión ya se completó */
+    }
     broadcast('refresh', { reason: 'convert', path: relPath, output: res.output });
     return json(res);
   } catch (e) {

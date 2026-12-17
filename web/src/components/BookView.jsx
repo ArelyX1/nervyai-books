@@ -39,7 +39,7 @@ function buildTree(comments) {
   return roots;
 }
 
-function CommentNode({ node, me, onReply, onDelete }) {
+function CommentNode({ node, me, onReply, onDelete, readOnly }) {
   return (
     <li className="comment">
       <div className="comment-head">
@@ -47,20 +47,29 @@ function CommentNode({ node, me, onReply, onDelete }) {
         <span>{new Date(node.createdAt).toLocaleString()}</span>
       </div>
       <div className="comment-body">{node.body}</div>
-      <div className="comment-actions">
-        <button type="button" onClick={() => onReply(node)}>
-          Reply
-        </button>
-        {me && (me.id === node.userId || me.role === 'admin') ? (
-          <button type="button" className="danger" onClick={() => onDelete(node)}>
-            Delete
+      {readOnly ? null : (
+        <div className="comment-actions">
+          <button type="button" onClick={() => onReply(node)}>
+            Reply
           </button>
-        ) : null}
-      </div>
+          {me && (me.id === node.userId || me.role === 'admin') ? (
+            <button type="button" className="danger" onClick={() => onDelete(node)}>
+              Delete
+            </button>
+          ) : null}
+        </div>
+      )}
       {node.children.length ? (
         <ul className="comment-children">
           {node.children.map((child) => (
-            <CommentNode key={child.id} node={child} me={me} onReply={onReply} onDelete={onDelete} />
+            <CommentNode
+              key={child.id}
+              node={child}
+              me={me}
+              onReply={onReply}
+              onDelete={onDelete}
+              readOnly={readOnly}
+            />
           ))}
         </ul>
       ) : null}
@@ -117,6 +126,7 @@ export default function BookView({ book, me, onBack, onOpenRelated }) {
     : null;
   const year = metadata.published_at ? String(metadata.published_at).slice(0, 4) : null;
   const tree = useMemo(() => buildTree(comments), [comments]);
+  const isGuest = me?.role === 'guest';
   const url = mediaUrl(book.path);
   const filename = book.path.split('/').pop();
 
@@ -218,6 +228,9 @@ export default function BookView({ book, me, onBack, onOpenRelated }) {
                   </span>
                 ) : null}
               </div>
+              {isGuest ? (
+                <p className="guest-note">Guest mode · sign in to rate and comment.</p>
+              ) : null}
 
               <dl className="meta-table">
                 {metaEntries.map(({ key, value, field }) => (
@@ -237,6 +250,9 @@ export default function BookView({ book, me, onBack, onOpenRelated }) {
             <h2 className="book-section-title">
               Comments <span className="count">{comments.length}</span>
             </h2>
+            {isGuest ? (
+              <p className="book-empty">Sign in to comment.</p>
+            ) : (
             <form className="comment-form" onSubmit={submitComment}>
               {replyTo ? (
                 <div className="comment-reply-to">
@@ -260,6 +276,7 @@ export default function BookView({ book, me, onBack, onOpenRelated }) {
                 </button>
               </div>
             </form>
+            )}
             {error ? <p className="form-error">{error}</p> : null}
             {loaded && tree.length === 0 ? (
               <p className="book-empty">No comments yet.</p>
@@ -275,6 +292,7 @@ export default function BookView({ book, me, onBack, onOpenRelated }) {
                       document.querySelector('.comment-input')?.focus();
                     }}
                     onDelete={removeComment}
+                    readOnly={isGuest}
                   />
                 ))}
               </ul>

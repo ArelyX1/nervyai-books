@@ -810,9 +810,10 @@ html.boot-welcome #boot-splash { display: grid; }
   font-size: 9px; color: #666; background: #fff;
   border: 2px inset #808080;
 }
-.meta-list { max-height: 110px; overflow-y: auto; padding-right: 2px; margin-bottom: 8px; }
+.meta-list { padding-right: 2px; margin-bottom: 8px; }
 .meta-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
 .meta-row .field { width: auto; flex: 1 1 auto; min-width: 0; margin-bottom: 0; }
+.meta-row .meta-date { max-width: 190px; }
 .meta-row .field:first-child { flex: 0 0 34%; }
 .meta-row .btn { flex: 0 0 auto; min-height: 24px; padding: 2px 8px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
@@ -830,3 +831,68 @@ html.boot-welcome #boot-splash { display: grid; }
   text-overflow: ellipsis;
 }
 .meta-add-select { max-width: 210px; }
+.move-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.move-row .details-select { flex: 1 1 160px; min-width: 140px; }
+.meta-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.meta-chip {
+  display: inline-flex; align-items: baseline; gap: 4px;
+  max-width: 100%; padding: 2px 4px 2px 6px;
+  background: #fff; border: 1px solid var(--mid); font-size: 11px;
+}
+.meta-chip span { color: #444; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.meta-chip button {
+  background: none; border: 0; padding: 0 2px; cursor: pointer;
+  color: var(--red); font-weight: bold; line-height: 1;
+}
+.orcid-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.orcid-author {
+  flex: 0 0 34%; min-width: 0; font-size: 12px; font-weight: bold;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.orcid-row .field { flex: 1 1 auto; margin-bottom: 0; }
+.meta-value { position: relative; flex: 1 1 auto; min-width: 0; }
+.meta-value .field { width: 100%; margin-bottom: 0; }
+.meta-value-list,
+.meta-add-list {
+  position: absolute; z-index: 40; left: 0; right: 0;
+  margin: 2px 0 0; padding: 4px; list-style: none;
+  background: var(--bg); max-height: 180px; overflow-y: auto;
+  box-shadow:
+    inset 1px 1px 0 #dfdfdf,
+    inset -1px -1px 0 #000,
+    inset 2px 2px 0 #fff,
+    inset -2px -2px 0 #808080;
+}
+.meta-add { position: relative; flex: 1 1 160px; min-width: 140px; }
+.meta-add .field { width: 100%; margin-bottom: 0; }
+.meta-value-list button,
+.meta-add-list button {
+  width: 100%; display: flex; justify-content: space-between; gap: 10px;
+  padding: 3px 6px; background: none; border: 0; text-align: left;
+  font-size: 12px; cursor: pointer;
+}
+.meta-value-list button:hover, .meta-add-list button:hover { background: #000080; color: #fff; }
+.meta-value-list button.is-nearest { font-weight: bold; }
+.meta-value-list button.is-new { color: #006400; font-style: italic; }
+.meta-add-list button span { color: #666; font-size: 10px; }
+.meta-add-list button:hover span { color: #ddd; }
+.meta-add-empty { padding: 4px 6px; font-size: 12px; color: #666; }
+.meta-multi { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.meta-multi-row { display: flex; gap: 4px; align-items: center; }
+.meta-multi-row .meta-value { flex: 1 1 auto; min-width: 0; }
+.meta-multi-row .btn { min-height: 24px; padding: 2px 8px; }
+.meta-multi-add { align-self: flex-start; min-height: 24px; padding: 2px 8px; }
+.user-list { display: flex; flex-direction: column; gap: 2px; max-height: 120px; overflow-y: auto; margin-bottom: 8px; }
+.user-select {
+  display: flex; align-items: baseline; gap: 6px;
+  padding: 3px 6px; background: var(--bg); border: 1px solid transparent;
+  text-align: left; cursor: pointer; font-size: 12px;
+}
+.user-select:hover { border-color: var(--mid); }
+.user-select.is-active { background: #000080; color: #fff; }
+.user-select.is-active .badge { color: #000; }
+.user-select-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-off { background: #700; color: #fff; border-color: #700; }
+.user-edit { border: 1px solid var(--mid); padding: 8px; margin-bottom: 8px; }
+.user-edit .field { margin-bottom: 6px; }
+.user-active { display: flex; align-items: center; gap: 4px; font-size: 12px; }

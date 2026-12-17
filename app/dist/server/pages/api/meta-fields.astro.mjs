@@ -1,4 +1,4 @@
-import { s as sessionUser, u as unauthorized, p as proxy, b as backendFetch, a as backendUnavailable } from '../../chunks/backend_D6x7WN5p.mjs';
+import { s as sessionUser, u as unauthorized, p as proxy, b as backendFetch, a as backendUnavailable } from '../../chunks/backend_Ds_RzooS.mjs';
 export { renderers } from '../../renderers.mjs';
 
 async function GET({ request }) {

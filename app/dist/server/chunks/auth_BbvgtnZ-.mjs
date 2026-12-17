@@ -133,7 +133,7 @@ async function verifyBackendUser(username, password) {
     const res = await fetch(`${base}/api/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, app: 'mbooks' }),
       signal: AbortSignal.timeout(8000),
     });
     const setCookie = res.headers.get('set-cookie') || '';

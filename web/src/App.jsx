@@ -22,6 +22,7 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [detail, setDetail] = useState(null);
+  const [bookHistory, setBookHistory] = useState([]);
 
   useEffect(() => {
     api
@@ -69,6 +70,8 @@ export default function App() {
     setPath('');
     setNavOpen(false);
     setSearchOpen(false);
+    setDetail(null);
+    setBookHistory([]);
     setPhase('login');
   }
 
@@ -88,9 +91,24 @@ export default function App() {
     setPath(nextPath);
   }
 
+  function openBook(book) {
+    setBookHistory((h) => (detail ? [...h, detail] : []));
+    setDetail(book);
+  }
+
+  function backFromBook() {
+    if (bookHistory.length === 0) {
+      setDetail(null);
+      return;
+    }
+    setDetail(bookHistory[bookHistory.length - 1]);
+    setBookHistory(bookHistory.slice(0, -1));
+  }
+
   async function openRelated(id) {
     try {
       const r = await api.bookById(id);
+      setBookHistory((h) => (detail ? [...h, detail] : h));
       setDetail(r.book);
     } catch {
       /* ignore */
@@ -124,19 +142,19 @@ export default function App() {
             className="view"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
+            exit={{ opacity: 0, transition: { duration: 0 } }}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
           >
             {detail ? (
               <BookView
                 book={detail}
                 me={user}
-                onBack={() => setDetail(null)}
+                onBack={backFromBook}
                 onOpenRelated={openRelated}
               />
             ) : searchOpen ? (
               <SearchView
-                onOpenBook={(book) => setDetail(book)}
+                onOpenBook={openBook}
                 onClose={() => setSearchOpen(false)}
               />
             ) : path === '' ? (
@@ -145,7 +163,7 @@ export default function App() {
               <Browse
                 data={data}
                 onOpenFolder={openFolder}
-                onOpenBook={(book) => setDetail(book)}
+                onOpenBook={openBook}
                 onNavigate={navigate}
               />
             )}
@@ -175,12 +193,16 @@ export default function App() {
             onNavigate={(next) => {
               setPath(next);
               setSearchOpen(false);
+              setDetail(null);
+              setBookHistory([]);
               setNavOpen(false);
             }}
             onClose={() => setNavOpen(false)}
             onLogout={logout}
             onSearch={() => {
               setSearchOpen(true);
+              setDetail(null);
+              setBookHistory([]);
               setNavOpen(false);
             }}
           />

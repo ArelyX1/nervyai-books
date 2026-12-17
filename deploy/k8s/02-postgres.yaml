@@ -3,8 +3,12 @@ kind: PersistentVolumeClaim
 metadata:
   name: postgres-data
   namespace: nervyai
+  labels:
+    app: db
+    component: postgres
 spec:
-  accessModes: ["ReadWriteOnce"]
+  accessModes:
+    - ReadWriteOnce
   resources:
     requests:
       storage: 10Gi
@@ -14,48 +18,77 @@ kind: Deployment
 metadata:
   name: db
   namespace: nervyai
+  labels:
+    app: db
+    component: postgres
 spec:
   replicas: 1
   strategy:
     type: Recreate
   selector:
-    matchLabels: { app: db }
+    matchLabels:
+      app: db
   template:
     metadata:
-      labels: { app: db }
+      labels:
+        app: db
+        component: postgres
     spec:
+      securityContext:
+        appArmorProfile:
+          type: Unconfined
+        fsGroup: 999
+        runAsUser: 999
+        runAsGroup: 999
       containers:
         - name: postgres
-          image: postgres:17-alpine
-          ports:
-            - containerPort: 5432
+          image: arelyxl/postgis:17-3.5
+          imagePullPolicy: IfNotPresent
           env:
             - name: POSTGRES_DB
               value: nervy_books
             - name: POSTGRES_USER
               value: arelyxl
             - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef: { name: nervy-books-secret, key: POSTGRES_PASSWORD }
+              value: Elmomer0123
             - name: PGDATA
-              value: /var/lib/postgresql/data/pgdata
+              value: /var/lib/postgresql/data/pgdata2
+            - name: PGPORT
+              value: "5433"
+          ports:
+            - containerPort: 5433
+              name: postgres
           volumeMounts:
-            - name: data
+            - name: db-storage
               mountPath: /var/lib/postgresql/data
-          resources:
-            requests:
-              cpu: 100m
-              memory: 256Mi
-            limits:
-              cpu: 500m
-              memory: 512Mi
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -p 5433 -U $POSTGRES_USER -d $POSTGRES_DB"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -p 5433 -U $POSTGRES_USER -d $POSTGRES_DB"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
           readinessProbe:
             exec:
-              command: ["pg_isready", "-U", "arelyxl", "-d", "nervy_books"]
-            initialDelaySeconds: 5
+              command: ["sh", "-c", "pg_isready -p 5433 -U $POSTGRES_USER -d $POSTGRES_DB"]
+            initialDelaySeconds: 10
             periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "100m"
+            limits:
+              memory: "1Gi"
+              cpu: "500m"
       volumes:
-        - name: data
+        - name: db-storage
           persistentVolumeClaim:
             claimName: postgres-data
 ---
@@ -65,7 +98,8 @@ metadata:
   name: db
   namespace: nervyai
 spec:
-  selector: { app: db }
+  selector:
+    app: db
   ports:
-    - port: 5432
-      targetPort: 5432
+    - port: 5433
+      targetPort: 5433

@@ -106,6 +106,220 @@ function TreeNode({ node, level, currentPath, expanded, onToggle, onOpen }) {
   );
 }
 
+function levenshtein(a, b) {
+  const m = a.length;
+  const n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  let prev = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) {
+      cur[j] = Math.min(
+        prev[j] + 1,
+        cur[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+
+function fuzzyScore(option, query) {
+  const o = String(option).toLowerCase();
+  const q = String(query).toLowerCase().trim();
+  if (!q) return 1;
+  if (o === q) return 100;
+  if (o.startsWith(q)) return 90 - Math.min(10, o.length - q.length);
+  const idx = o.indexOf(q);
+  if (idx >= 0) return 80 - Math.min(10, idx);
+  let best = 0;
+  for (const token of o.split(/[^a-z0-9]+/).filter(Boolean)) {
+    best = Math.max(best, 60 - levenshtein(token, q) * 8);
+  }
+  return Math.max(0, best);
+}
+
+function useClickOutside(ref, open, onClose) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => {
+      if (!ref.current?.contains(e.target)) onClose();
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [open, onClose, ref]);
+}
+
+function ValueInput({ value, onChange, options, placeholder, disabled }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+  useClickOutside(wrapRef, open, () => setOpen(false));
+
+  const matches = useMemo(() => {
+    const scored = (options || [])
+      .map((option) => [option, fuzzyScore(option, value)])
+      .filter(([, score]) => score > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8);
+    return scored.map(([option]) => option);
+  }, [options, value]);
+
+  const exact = (options || []).some((o) => o.toLowerCase() === String(value).toLowerCase().trim());
+
+  return (
+    <div className="meta-value" ref={wrapRef}>
+      <input
+        className="field"
+        value={value}
+        placeholder={placeholder}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={() => setOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setOpen(false);
+          if (e.key === 'Enter' && open) {
+            e.preventDefault();
+            setOpen(false);
+          }
+        }}
+      />
+      {open && (matches.length > 0 || String(value).trim()) ? (
+        <ul className="meta-value-list">
+          {String(value).trim() && !exact ? (
+            <li>
+              <button type="button" className="is-new" onClick={() => setOpen(false)}>
+                + Use “{value}” (new)
+              </button>
+            </li>
+          ) : null}
+          {matches.map((option, i) => (
+            <li key={option}>
+              <button
+                type="button"
+                className={i === 0 && !exact ? 'is-nearest' : ''}
+                onClick={() => {
+                  onChange(option);
+                  setOpen(false);
+                }}
+              >
+                {option}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function parseItems(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return [];
+  if (raw.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map((v) => String(v));
+    } catch {
+      /* separado por comas */
+    }
+  }
+  return raw.split(',').map((v) => v.trim()).filter(Boolean);
+}
+
+function ListInput({ value, onChange, options, placeholder, disabled }) {
+  const items = parseItems(value);
+  const commit = (next) => onChange(JSON.stringify(next));
+  return (
+    <div className="meta-multi">
+      {items.map((item, i) => (
+        <div className="meta-multi-row" key={i}>
+          <ValueInput
+            value={item}
+            options={options}
+            placeholder={placeholder}
+            disabled={disabled}
+            onChange={(v) => {
+              const next = [...items];
+              next[i] = v;
+              commit(next);
+            }}
+          />
+          <button
+            type="button"
+            className="btn danger"
+            onClick={() => commit(items.filter((_, j) => j !== i))}
+            disabled={disabled}
+            aria-label="Remove value"
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="btn meta-multi-add"
+        onClick={() => commit([...items, ''])}
+        disabled={disabled}
+      >
+        + Add value
+      </button>
+    </div>
+  );
+}
+
+function MetaAdd({ catalog, rows, onAdd }) {
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+  useClickOutside(wrapRef, open, () => setOpen(false));
+
+  const available = catalog.filter(
+    (f) => f.key !== 'orcid' && !rows.some((r) => r.key === f.key)
+  );
+  const list = available
+    .map((f) => [f, fuzzyScore(`${f.label} ${f.key}`, query)])
+    .filter(([, score]) => score > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([f]) => f);
+
+  return (
+    <div className="meta-add" ref={wrapRef}>
+      <input
+        className="field"
+        placeholder="+ Add catalog field…"
+        value={query}
+        disabled={false}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+      />
+      {open ? (
+        <ul className="meta-add-list">
+          {list.map((f) => (
+            <li key={f.key}>
+              <button
+                type="button"
+                onClick={() => {
+                  onAdd(f.key);
+                  setQuery('');
+                  setOpen(false);
+                }}
+              >
+                {f.label} <span>{f.key}</span>
+              </button>
+            </li>
+          ))}
+          {list.length === 0 ? <li className="meta-add-empty">No matches</li> : null}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 const WINDOW_DEFS = [
   { id: 'files', title: 'File Explorer', icon: '🗂️' },
   { id: 'health', title: 'System Health', icon: '📊' },
@@ -168,6 +382,8 @@ export default function ManagerApp({ user }) {
 
   const [selected, setSelected] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [moveDest, setMoveDest] = useState('');
+  const [moving, setMoving] = useState(false);
   const [selectedTargets, setSelectedTargets] = useState({});
   const [busyConvert, setBusyConvert] = useState({});
   const [uploading, setUploading] = useState(false);
@@ -176,22 +392,59 @@ export default function ManagerApp({ user }) {
   const [dragOver, setDragOver] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
 
-  const [newUser, setNewUser] = useState({ username: '', password: '', role: 'member' });
-  const [creatingUser, setCreatingUser] = useState(false);
+  const [users, setUsers] = useState([]);
 
   const [itemTarget, setItemTarget] = useState('');
+  const [itemName, setItemName] = useState('');
   const [itemInfo, setItemInfo] = useState(null);
   const [itemDesc, setItemDesc] = useState('');
   const [metaRows, setMetaRows] = useState([]);
   const [metaCatalog, setMetaCatalog] = useState([]);
+  const [metaValues, setMetaValues] = useState({});
+  const [metaModes, setMetaModes] = useState({});
+  const [orcids, setOrcids] = useState({});
   const [coverFile, setCoverFile] = useState(null);
   const [itemBusy, setItemBusy] = useState(false);
   const coverInputRef = useRef(null);
+
+  async function loadUsers() {
+    try {
+      const res = await fetch('/api/users');
+      const data = await res.json();
+      if (res.ok) setUsers(data.users || []);
+    } catch {
+      /* backend no disponible */
+    }
+  }
+
+  useEffect(() => {
+    loadUsers();
+  }, []);
 
   useEffect(() => {
     fetch('/api/meta-fields')
       .then((r) => r.json())
       .then((d) => setMetaCatalog(d.fields || []))
+      .catch(() => {});
+    fetch('/api/meta-values')
+      .then((r) => r.json())
+      .then((d) => {
+        const values = {};
+        const modes = {};
+        for (const field of d.fields || []) {
+          values[field.key] = (field.values || []).map((v) => v.value);
+          modes[field.key] = field.filterMode || 'facet';
+        }
+        setMetaValues(values);
+        setMetaModes(modes);
+        setMetaCatalog((prev) => {
+          const known = new Set(prev.map((f) => f.key));
+          const extra = (d.fields || [])
+            .filter((f) => !known.has(f.key))
+            .map((f) => ({ key: f.key, label: f.label, valueType: f.valueType }));
+          return [...prev, ...extra];
+        });
+      })
       .catch(() => {});
   }, []);
   const fileInputRef = useRef(null);
@@ -493,6 +746,31 @@ export default function ManagerApp({ user }) {
     }
   }
 
+  async function moveSelected() {
+    if (!selected || !moveDest) return;
+    setErr('');
+    setMsg('');
+    setMoving(true);
+    try {
+      const res = await fetch('/api/move', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: selected.relPath, to: moveDest === '.' ? '' : moveDest }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || 'move_failed');
+      setMsg(`Moved: ${selected.relPath} → ${data.path}`);
+      setSelected(null);
+      setMoveDest('');
+      await load(path);
+      await loadTree();
+    } catch (e) {
+      setErr('Could not move. ' + (e.message || ''));
+    } finally {
+      setMoving(false);
+    }
+  }
+
   async function createSubfolder() {
     if (destPath === null) { setErr('Select a destination folder first.'); return; }
     const name = subName.trim();
@@ -534,34 +812,12 @@ export default function ManagerApp({ user }) {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'convert_failed');
-      setMsg(`Converted: ${name} -> ${data.output}`);
+      setMsg(`Converted: ${name} -> ${data.output} (original removed)`);
       await load(path);
     } catch (e) {
       setErr(`Could not convert ${name}. (${e.message || 'error'})`);
     } finally {
       setBusyConvert((m) => ({ ...m, [relPath]: false }));
-    }
-  }
-
-  async function createUser(e) {
-    e.preventDefault();
-    setErr('');
-    setMsg('');
-    setCreatingUser(true);
-    try {
-      const res = await fetch('/api/users', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newUser),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) throw new Error(data.error || 'create_user_failed');
-      setMsg(`User "${data.user.username}" created`);
-      setNewUser({ username: '', password: '', role: 'member' });
-    } catch (e2) {
-      setErr(String(e2.message || e2));
-    } finally {
-      setCreatingUser(false);
     }
   }
 
@@ -578,16 +834,32 @@ export default function ManagerApp({ user }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'load_failed');
       setItemInfo({ kind, ...data });
-      setItemDesc(data.description || '');
-      setMetaRows(
-        Object.entries(data.metadata || {}).map(([key, value]) => ({
-          key,
-          value:
-            Array.isArray(value) || (value && typeof value === 'object')
-              ? JSON.stringify(value)
-              : String(value ?? ''),
-        }))
+      setItemName(
+        kind === 'folder'
+          ? data.name || data.path.split('/').pop()
+          : (data.path.split('/').pop() || '').replace(/\.[^.]+$/, '')
       );
+      setItemDesc(data.description || '');
+      const raw = data.metadata || {};
+      setMetaRows(
+        Object.entries(raw)
+          .filter(([key]) => key !== 'orcid')
+          .map(([key, value]) => ({
+            key,
+            value:
+              Array.isArray(value) || (value && typeof value === 'object')
+                ? JSON.stringify(value)
+                : String(value ?? ''),
+          }))
+      );
+      const authorName = String(raw.author || '').split(',')[0].trim();
+      if (raw.orcid && typeof raw.orcid === 'object' && !Array.isArray(raw.orcid)) {
+        setOrcids(raw.orcid);
+      } else if (typeof raw.orcid === 'string' && authorName) {
+        setOrcids({ [authorName]: raw.orcid });
+      } else {
+        setOrcids({});
+      }
       setCoverFile(null);
       if (coverInputRef.current) coverInputRef.current.value = '';
     } catch (e2) {
@@ -595,6 +867,23 @@ export default function ManagerApp({ user }) {
       setErr(String(e2.message || e2));
     } finally {
       setItemBusy(false);
+    }
+  }
+
+  async function refreshMetaValues() {
+    try {
+      const res = await fetch('/api/meta-values');
+      const d = await res.json();
+      const values = {};
+      const modes = {};
+      for (const f of d.fields || []) {
+        values[f.key] = (f.values || []).map((v) => v.value);
+        modes[f.key] = f.filterMode || 'facet';
+      }
+      setMetaValues(values);
+      setMetaModes(modes);
+    } catch {
+      /* sin conexión al backend */
     }
   }
 
@@ -613,24 +902,80 @@ export default function ManagerApp({ user }) {
         metadata[key] =
           field?.valueType === 'list' ? parseListValue(row.value) : parseMetaValue(row.value);
       }
+      const authorNames = [
+        ...metaRows.filter((r) => r.key === 'author').flatMap((r) => String(r.value).split(',')),
+        ...metaRows.filter((r) => r.key === 'coauthors').flatMap((r) => String(r.value).split(',')),
+      ]
+        .map((n) => n.trim())
+        .filter(Boolean);
+      const orcidMap = Object.fromEntries(
+        Object.entries(orcids)
+          .map(([name, value]) => [name, String(value || '').trim()])
+          .filter(([name, value]) => value && authorNames.includes(name))
+      );
+      if (Object.keys(orcidMap).length) metadata.orcid = orcidMap;
+
       const remove = Object.keys(itemInfo.metadata || {}).filter((k) => !(k in metadata));
+      const payload = { kind: itemInfo.kind, path: itemInfo.path, description: itemDesc };
+      // En carpetas solo se edita portada/descripción.
+      if (itemInfo.kind !== 'folder') {
+        payload.metadata = metadata;
+        payload.remove = remove;
+      }
       const res = await fetch('/api/item', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'save_failed');
+      setItemInfo({ ...itemInfo, metadata: data.metadata, description: itemDesc });
+      await refreshMetaValues();
+      setMsg('Metadata saved');
+    } catch (e2) {
+      setErr(String(e2.message || e2));
+    } finally {
+      setItemBusy(false);
+    }
+  }
+
+  async function renameItem() {
+    if (!itemInfo || !itemName.trim()) return;
+    setErr('');
+    setMsg('');
+    setItemBusy(true);
+    try {
+      const res = await fetch('/api/rename', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           kind: itemInfo.kind,
           path: itemInfo.path,
+          name: itemName.trim(),
           description: itemDesc,
-          metadata,
-          remove,
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'save_failed');
-      setItemInfo({ ...itemInfo, metadata: data.metadata, description: itemDesc });
-      setMsg('Metadata saved');
-    } catch (e2) {
-      setErr(String(e2.message || e2));
+      if (!res.ok || !data.ok) throw new Error(data.error || 'rename_failed');
+
+      const oldPath = itemInfo.path;
+      const newPath = data.path;
+      const rebased =
+        path === oldPath
+          ? newPath
+          : path.startsWith(oldPath + '/')
+            ? newPath + path.slice(oldPath.length)
+            : path;
+
+      await loadItem(`${itemInfo.kind}:${newPath}`);
+      if (rebased !== path) await openPath(rebased);
+      else {
+        await load(path);
+        await loadTree();
+      }
+      setMsg(`Renamed to ${newPath}`);
+    } catch (e) {
+      setErr('Could not rename. ' + (e.message || ''));
     } finally {
       setItemBusy(false);
     }
@@ -692,6 +1037,14 @@ export default function ManagerApp({ user }) {
         <span className="toolbar-selection" title={selected?.relPath || ''}>
           {selected ? `${selected.type === 'dir' ? '📁' : '📄'} ${selected.name}` : 'Nothing selected'}
         </span>
+        <button
+          className="btn"
+          onClick={() => selected?.type === 'dir' && openPath(selected.relPath)}
+          disabled={!selected || selected.type !== 'dir'}
+          title="Open the selected folder"
+        >
+          📂 Open
+        </button>
         <button
           className="btn danger"
           onClick={deleteSelected}
@@ -811,6 +1164,36 @@ export default function ManagerApp({ user }) {
             ) : (
               <span className="small muted">No conversion available</span>
             )}
+            <div className="move-row">
+              <select
+                className="field details-select"
+                value={moveDest}
+                onChange={(e) => setMoveDest(e.target.value)}
+                disabled={moving}
+                aria-label="Destination folder"
+              >
+                <option value="">Move to…</option>
+                <option value=".">🏠 /books (root)</option>
+                {dirs
+                  .filter((d) => {
+                    const parent = selected.relPath.includes('/')
+                      ? selected.relPath.slice(0, selected.relPath.lastIndexOf('/'))
+                      : '';
+                    if (d.path === parent) return false;
+                    if (d.path === selected.relPath) return false;
+                    if (selected.type === 'dir' && d.path.startsWith(selected.relPath + '/')) return false;
+                    return true;
+                  })
+                  .map((d) => (
+                    <option key={d.path} value={d.path}>
+                      {'\u00a0'.repeat(Math.max(0, d.depth - 1) * 3)}📁 {d.name}
+                    </option>
+                  ))}
+              </select>
+              <button className="btn" onClick={moveSelected} disabled={moving || !moveDest}>
+                {moving ? 'Moving…' : 'Move'}
+              </button>
+            </div>
             <button className="btn" onClick={() => setSelected(null)}>Close</button>
           </motion.div>
         ) : null}
@@ -957,50 +1340,22 @@ export default function ManagerApp({ user }) {
   ];
 
   const usersWindow = (
-    <form className="panel-body" onSubmit={createUser}>
-      <label className="label" htmlFor="nuName">Username</label>
-      <input
-        id="nuName"
-        className="field"
-        value={newUser.username}
-        onChange={(e) => setNewUser({ ...newUser, username: e.target.value })}
-        autoComplete="off"
-        disabled={creatingUser}
-      />
-      <label className="label" htmlFor="nuPass" style={{ marginTop: 8 }}>Password</label>
-      <input
-        id="nuPass"
-        className="field"
-        type="password"
-        value={newUser.password}
-        onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
-        autoComplete="new-password"
-        disabled={creatingUser}
-      />
-      <label className="label" htmlFor="nuRole" style={{ marginTop: 8 }}>Role</label>
-      <select
-        id="nuRole"
-        className="field"
-        value={newUser.role}
-        onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
-        disabled={creatingUser}
-      >
-        <option value="member">member</option>
-        <option value="admin">admin</option>
-      </select>
-      <div className="form-row">
-        <button
-          className="btn primary"
-          type="submit"
-          disabled={creatingUser || !newUser.username.trim() || newUser.password.length < 6}
-        >
-          {creatingUser ? 'Creating…' : 'Add user'}
-        </button>
+    <div className="panel-body">
+      <label className="label">Users with access to mbooks</label>
+      <div className="user-list">
+        {users.map((u) => (
+          <div className="user-select" key={u.id}>
+            <span className="user-select-name">{u.displayName || u.username}</span>
+            <span className="badge">{u.role}</span>
+            {!u.isActive ? <span className="badge user-off">off</span> : null}
+          </div>
+        ))}
+        {users.length === 0 ? <span className="small muted">No users with access.</span> : null}
       </div>
       <p className="small muted" style={{ margin: '8px 0 0' }}>
-        Minimum 6 characters. The user can sign in to the manager and the library.
+        Read-only. Identities and permissions are managed in nai-usr.
       </p>
-    </form>
+    </div>
   );
 
   const itemWindow = (
@@ -1031,6 +1386,26 @@ export default function ManagerApp({ user }) {
               <b>{itemInfo.name || itemInfo.title || itemInfo.path}</b>
               <div className="muted mono">{itemInfo.id}</div>
             </div>
+          </div>
+
+          <label className="label" htmlFor="itemName">Name</label>
+          <div className="form-row">
+            <input
+              id="itemName"
+              className="field"
+              style={{ flex: '1 1 160px' }}
+              value={itemName}
+              onChange={(e) => setItemName(e.target.value)}
+              disabled={itemBusy}
+            />
+            <button
+              type="button"
+              className="btn"
+              onClick={renameItem}
+              disabled={itemBusy || !itemName.trim()}
+            >
+              Rename
+            </button>
           </div>
 
           <label className="label" htmlFor="coverFile">Cover image</label>
@@ -1065,81 +1440,155 @@ export default function ManagerApp({ user }) {
               disabled={itemBusy}
             />
 
-            <label className="label">Metadata</label>
-            <datalist id="meta-keys">
-              {metaCatalog.map((f) => (
-                <option key={f.key} value={f.key}>{f.label}</option>
-              ))}
-            </datalist>
-            <div className="meta-list">
-              {metaRows.map((row, i) => {
-                const field = metaCatalog.find((f) => f.key === row.key);
-                return (
-                  <div className="meta-row" key={i}>
-                    <input
-                      className="field"
-                      list="meta-keys"
-                      placeholder="key"
-                      value={row.key}
-                      onChange={(e) => {
-                        const next = [...metaRows];
-                        next[i] = { ...row, key: e.target.value };
-                        setMetaRows(next);
-                      }}
-                      disabled={itemBusy}
-                    />
-                    <input
-                      className="field"
-                      placeholder={field?.valueType === 'list' ? 'value1, value2, …' : 'value'}
-                      value={row.value}
-                      onChange={(e) => {
-                        const next = [...metaRows];
-                        next[i] = { ...row, value: e.target.value };
-                        setMetaRows(next);
-                      }}
-                      disabled={itemBusy}
-                    />
-                    <button
-                      type="button"
-                      className="btn danger"
-                      onClick={() => setMetaRows(metaRows.filter((_, j) => j !== i))}
-                      disabled={itemBusy}
-                      aria-label="Remove field"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+            {itemInfo.kind === 'folder' ? (
+              <p className="small muted" style={{ margin: '4px 0 8px' }}>
+                Folders only allow cover and description.
+              </p>
+            ) : (
+              <>
+                <label className="label">Metadata</label>
+                <datalist id="meta-keys">
+                  {metaCatalog
+                    .filter((f) => f.key !== 'orcid')
+                    .map((f) => (
+                      <option key={f.key} value={f.key}>{f.label}</option>
+                    ))}
+                </datalist>
+
+                <label className="label">ORCID (linked to author / co-author)</label>
+                {(() => {
+                  const names = [
+                    ...metaRows.filter((r) => r.key === 'author').flatMap((r) => String(r.value).split(',')),
+                    ...metaRows.filter((r) => r.key === 'coauthors').flatMap((r) => String(r.value).split(',')),
+                  ]
+                    .map((n) => n.trim())
+                    .filter(Boolean);
+                  if (!names.length) {
+                    return <p className="small muted" style={{ margin: '0 0 8px' }}>Add an author or co-author first.</p>;
+                  }
+                  return names.map((name) => (
+                    <div className="orcid-row" key={name}>
+                      <span className="orcid-author">{name}</span>
+                      <input
+                        className="field"
+                        placeholder="0000-0000-0000-0000"
+                        value={orcids[name] || ''}
+                        onChange={(e) => setOrcids({ ...orcids, [name]: e.target.value })}
+                        disabled={itemBusy}
+                      />
+                    </div>
+                  ));
+                })()}
+
+                {metaRows.length ? (
+                  <>
+                    <label className="label">Existing metadata</label>
+                    <div className="meta-chips">
+                      {metaRows.map((row, i) => (
+                        <span className="meta-chip" key={`${row.key}-${i}`}>
+                          <b>{row.key}</b>
+                          {row.value ? <span>: {row.value}</span> : null}
+                          <button
+                            type="button"
+                            onClick={() => setMetaRows(metaRows.filter((_, j) => j !== i))}
+                            disabled={itemBusy}
+                            aria-label={`Remove ${row.key}`}
+                          >
+                            ✕
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </>
+                ) : null}
+
+                <div className="meta-list">
+                  {metaRows.map((row, i) => {
+                    const field = metaCatalog.find((f) => f.key === row.key);
+                    const mode = metaModes[row.key] || 'facet';
+                    const listId = `meta-values-${i}`;
+                    const showList = mode !== 'text' && (metaValues[row.key] || []).length > 0;
+                    return (
+                      <div className="meta-row" key={i}>
+                        <input
+                          className="field"
+                          list="meta-keys"
+                          placeholder="key"
+                          value={row.key}
+                          onChange={(e) => {
+                            const next = [...metaRows];
+                            next[i] = { ...row, key: e.target.value };
+                            setMetaRows(next);
+                          }}
+                          disabled={itemBusy}
+                        />
+                        {field?.valueType === 'list' ? (
+                          <ListInput
+                            value={row.value}
+                            options={showList ? metaValues[row.key] : []}
+                            placeholder="value"
+                            disabled={itemBusy}
+                            onChange={(value) => {
+                              const next = [...metaRows];
+                              next[i] = { ...row, value };
+                              setMetaRows(next);
+                            }}
+                          />
+                        ) : field?.valueType === 'date' && (!row.value || /^\d{4}-\d{2}-\d{2}/.test(row.value)) ? (
+                          <input
+                            className="field meta-date"
+                            type="date"
+                            value={String(row.value).slice(0, 10)}
+                            onChange={(e) => {
+                              const next = [...metaRows];
+                              next[i] = { ...row, value: e.target.value };
+                              setMetaRows(next);
+                            }}
+                            disabled={itemBusy}
+                          />
+                        ) : (
+                          <ValueInput
+                            value={row.value}
+                            options={showList ? metaValues[row.key] : []}
+                            placeholder={field?.valueType === 'list' ? 'value1, value2, …' : 'value'}
+                            disabled={itemBusy}
+                            onChange={(value) => {
+                              const next = [...metaRows];
+                              next[i] = { ...row, value };
+                              setMetaRows(next);
+                            }}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          className="btn danger"
+                          onClick={() => setMetaRows(metaRows.filter((_, j) => j !== i))}
+                          disabled={itemBusy}
+                          aria-label="Remove field"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="form-row">
+                  <MetaAdd catalog={metaCatalog} rows={metaRows} onAdd={(key) => setMetaRows([...metaRows, { key, value: '' }])} />
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setMetaRows([...metaRows, { key: '', value: '' }])}
+                    disabled={itemBusy}
+                  >
+                    + Custom field
+                  </button>
+                </div>
+              </>
+            )}
+
             <div className="form-row">
-              <select
-                className="field meta-add-select"
-                value=""
-                onChange={(e) => {
-                  if (!e.target.value) return;
-                  setMetaRows([...metaRows, { key: e.target.value, value: '' }]);
-                  e.target.value = '';
-                }}
-                disabled={itemBusy}
-              >
-                <option value="">+ Add catalog field…</option>
-                {metaCatalog
-                  .filter((f) => !metaRows.some((r) => r.key === f.key))
-                  .map((f) => (
-                    <option key={f.key} value={f.key}>{f.label}</option>
-                  ))}
-              </select>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setMetaRows([...metaRows, { key: '', value: '' }])}
-                disabled={itemBusy}
-              >
-                + Custom field
-              </button>
               <button className="btn primary" type="submit" disabled={itemBusy}>
-                {itemBusy ? 'Saving…' : 'Save metadata'}
+                {itemBusy ? 'Saving…' : 'Save changes'}
               </button>
             </div>
           </form>

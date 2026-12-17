@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { g as getUserFromCookie } from '../../chunks/auth_B8n8cKjm.mjs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { g as getUserFromCookie } from '../../chunks/auth_BbvgtnZ-.mjs';
 import { e as ensureBooksRoot, s as safeJoin, b as sanitizeName, v as validateUploadedFile, u as uniqueDest } from '../../chunks/books_DZBSS2Vz.mjs';
 import { b as broadcast } from '../../chunks/events_DNgYMBkJ.mjs';
 export { renderers } from '../../renderers.mjs';
@@ -33,10 +35,15 @@ async function POST({ request }) {
       results.push({ name: original, ok: false, error: 'file_too_large', max: MAX_FILE_SIZE });
       continue;
     }
-    // write to temp
+    // write to temp without duplicating the Blob in memory
     const tmp = path.join('/tmp', `upload-${Date.now()}-${Math.random().toString(16).slice(2)}${ext || ''}`);
-    const ab = await file.arrayBuffer();
-    fs.writeFileSync(tmp, Buffer.from(ab));
+    try {
+      await pipeline(Readable.fromWeb(file.stream()), fs.createWriteStream(tmp));
+    } catch {
+      try { fs.unlinkSync(tmp); } catch {}
+      results.push({ name: original, ok: false, error: 'write_failed' });
+      continue;
+    }
 
     try {
       const valid = validateUploadedFile(tmp, original, file.type || '');

@@ -1,18 +1,26 @@
 use crate::auth::hash_password;
-use crate::config::Config;
+use crate::config::{redact_database_url, Config};
 use anyhow::{Context, Result};
 use sqlx::PgPool;
 
 const SCHEMA: &str = include_str!("../../db/schema.sql");
 
 pub async fn connect(cfg: &Config) -> Result<PgPool> {
+    connect_url(&cfg.database_url, 10).await
+}
+
+pub async fn connect_nai_usr(cfg: &Config) -> Result<PgPool> {
+    connect_url(&cfg.nai_usr_database_url, 6).await
+}
+
+async fn connect_url(url: &str, max_connections: u32) -> Result<PgPool> {
     let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(10)
+        .max_connections(max_connections)
         .min_connections(1)
         .acquire_timeout(std::time::Duration::from_secs(8))
-        .connect(&cfg.database_url)
+        .connect(url)
         .await
-        .with_context(|| format!("connecting to {}", cfg.database_url))?;
+        .with_context(|| format!("connecting to {}", redact_database_url(url)))?;
     Ok(pool)
 }
 
@@ -44,6 +52,15 @@ pub async fn bootstrap(pool: &PgPool, cfg: &Config) -> Result<()> {
             cfg.admin_user
         );
     }
+
+    // Usuario invitado (solo lectura, sin contraseña utilizable).
+    sqlx::query(
+        "INSERT INTO users (username, password_hash, role, display_name)
+         VALUES ('guest', '!', 'guest', 'Guest')
+         ON CONFLICT (username) DO NOTHING",
+    )
+    .execute(pool)
+    .await?;
 
     // Base del grafo de conocimiento: se llena una vez desde los metadatos.
     let graph_nodes: i64 = sqlx::query_scalar("SELECT count(*) FROM knowledge_nodes")

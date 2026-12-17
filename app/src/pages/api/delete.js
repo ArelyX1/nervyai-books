@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { safeJoin } from '../../lib/books.js';
 import { getUserFromCookie } from '../../lib/auth.js';
+import { BACKEND_URL } from '../../lib/backend.js';
 
 export async function POST({ request }) {
   const user = getUserFromCookie(request.headers.get('cookie') || '');
@@ -19,6 +20,17 @@ export async function POST({ request }) {
     const { full } = safeJoin(rel);
     if (!fs.existsSync(full)) return json({ ok: false, error: 'not_found' }, 404);
     fs.rmSync(full, { recursive: true, force: false });
+    // Mantiene la DB del backend en sincronía (marca como inactivo lo que ya no existe).
+    if (user.backendCookie) {
+      try {
+        await fetch(`${BACKEND_URL}/api/rescan`, {
+          method: 'POST',
+          headers: { cookie: user.backendCookie },
+        });
+      } catch {
+        /* best effort */
+      }
+    }
     return json({ ok: true, path: rel });
   } catch (e) {
     return json({ ok: false, error: e.message || 'delete_failed' }, 500);

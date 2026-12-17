@@ -30,7 +30,7 @@ async fn authenticate(state: &AppState, headers: &HeaderMap) -> Option<AuthUser>
     if let Some(user) = current_user(&state.pool, &state.cfg, headers).await {
         return Some(user);
     }
-    basic_auth_user(&state.pool, headers).await
+    basic_auth_user(&state.pool, &state.nai_pool, headers).await
 }
 
 fn unauthorized() -> Response {
