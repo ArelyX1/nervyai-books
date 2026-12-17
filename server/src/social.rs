@@ -22,7 +22,7 @@ pub async fn list_comments(
     Path(book_id): Path<Uuid>,
 ) -> Result<Json<Value>, ApiError> {
     let rows = sqlx::query_as::<_, (Uuid, Option<Uuid>, String, DateTime<Utc>, String, Uuid, i32)>(
-        "SELECT c.id, c.parent_id, c.body, c.created_at, u.username, c.user_id, c.depth
+        "SELECT c.id, c.parent_id, c.body, c.created_at, coalesce(u.display_name, u.username), c.user_id, c.depth
          FROM book_comments c
          JOIN users u ON u.id = c.user_id
          WHERE c.book_id = $1
